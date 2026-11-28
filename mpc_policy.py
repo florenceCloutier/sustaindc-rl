@@ -32,7 +32,8 @@ Cost (grams of CO2, minimized):
                                                                    minus the credit of resold PV with include_pv)
                           + drop_w    * task_g * tasks dropped      (deferred while the queue is full: work lost)
                           + overdue_w * task_g * overdue tasks      (tasks older than 24 h, per step)
-  + terminal value:         task_g' * tasks still queued            (they must run later)
+  + terminal value:         task_g' * tasks still queued            (they must run later; with end_cost=metric,
+                                                                     also the tasks dropped during the rollout)
                           - usable battery energy (kWh) * CI'       (stored energy above the SoC floor, after
                                                                      discharge losses, offsets later grid energy)
 where task_g is the CO2 of running one task (1% of the DC for 15 min) at the marginal IT+HVAC energy and the
@@ -41,14 +42,14 @@ the controller would defer work past the horizon and drain the battery at its en
 
 End of the episode (`end_cost`): with `proxy` (default, the setting of the grid_v1 runs) the terminal value above is
 also used when a rollout reaches the end of the episode (the CI' window is then empty and the last CI is used). With
-`metric`, a rollout that reaches the end of the episode is charged what co2_work_adjusted charges instead: queued
-tasks x the marginal energy of one task at the episode's mean load and ambient (18 C setpoint) x the episode's mean
-CI, computed on the planning model's series (so the persistence forecast only sees its forecast), and the energy
-left in the battery is worth nothing. To plan on the evaluation metric itself, also set overdue_w=0 (overdue tasks are
-run automatically, so co2_work_adjusted charges them only their energy). Dropped tasks (deferred into a full queue)
-are lost since envs/carbon_ls.py stopped running them in the same step; co2_work_adjusted charges them as unexecuted
-work (marginal energy x the episode's mean CI), so drop_w=1 (task_g, at the current CI) approximates the metric and
-drop_w=0 makes drops free for the planner.
+`metric`, a rollout that reaches the end of the episode is charged what co2_work_adjusted charges instead: unexecuted
+tasks (queued at the end + dropped during the rollout) x the marginal energy of one task at the episode's mean load and
+ambient (18 C setpoint) x the episode's mean CI, computed on the planning model's series (so the persistence forecast
+only sees its forecast), and the energy left in the battery is worth nothing. A `metric` rollout that ends before the
+episode does charges its dropped tasks like its queued ones (task_g' each). Dropped tasks (deferred into a full queue)
+never run (envs/carbon_ls.py), so without this they would cost the planner nothing beyond drop_w. To plan on the
+evaluation metric itself, also set drop_w=0 (drops are then charged exactly as unexecuted work, as the metric does)
+and overdue_w=0 (overdue tasks are run automatically, so co2_work_adjusted charges them only their energy).
 
 Usage (from the repo root), next to the other baselines (policy kind `mpc_joint`; `mpc` is mpc_value.py):
     python eval_compare.py --policy noop --policy mpc_joint=mpc_oracle \\
@@ -195,22 +196,25 @@ def rollout_cost(model, shared, plan, params):
     """Cost (gCO2) of executing `plan` (one joint action per block) from a clone of the planning model."""
     sim = SimCloner.clone(model, shared)
     task_g = params['task_g']
-    cost = 0.0
+    metric = params.get('end_cost') == 'metric'
+    cost, dropped = 0.0, 0
     for a in np.repeat(plan, params['block']):
         _, _, _, truncs, info = sim.step(decode_joint_action(a, 'discrete', params['include_pv']))
         i = info['agent_ls']
         cost += i['bat_CO2_footprint']
         cost += params['drop_w'] * task_g * i['ls_tasks_dropped']
         cost += params['overdue_w'] * task_g * i['ls_overdue_penalty']
+        dropped += i['ls_tasks_dropped']
         if truncs['__all__']:
-            if params.get('end_cost') == 'metric':
-                return cost + episode_end_task_g(sim) * len(sim.ls_env.tasks_queue)
+            if metric:  # dropped tasks never run: co2_work_adjusted charges them as unexecuted work, like the queue
+                return cost + episode_end_task_g(sim) * (len(sim.ls_env.tasks_queue) + dropped)
             break
     # Terminal value at the (forecast) mean CI of the next day. The planning model's CI series is the forecast.
     ci = sim.ci_m.carbon_smooth
     window = ci[sim.ci_m.time_step:sim.ci_m.time_step + DAY]
     ci_after = float(np.mean(window)) if len(window) else float(ci[-1])
-    cost += params['task_kwh'] * ci_after * len(sim.ls_env.tasks_queue)
+    unexecuted = len(sim.ls_env.tasks_queue) + (dropped if metric else 0)
+    cost += params['task_kwh'] * ci_after * unexecuted
     cost -= usable_battery_kwh(sim.bat_env.battery) * ci_after
     return cost
 

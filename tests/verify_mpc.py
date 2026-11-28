@@ -40,6 +40,51 @@ def started_env(seed=3, steps=5):
     return sdc
 
 
+def metric_drop_checks():
+    """Full queue + 'defer' plan: every step drops the flexible tasks. With drop_w=0, a metric rollout must still
+    charge them (at the metric's rate at the episode's end, at the terminal rate before), a proxy rollout must not."""
+    from mpc_policy import episode_end_task_g, rollout_cost
+    from sustaindc_single_env import N_SUB_ACTIONS
+    defer = int(np.ravel_multi_index((0, 1, 2), N_SUB_ACTIONS))
+    params = {'block': 4, 'drop_w': 0.0, 'overdue_w': 0.0, 'task_kwh': 0.02, 'task_g': 5.0, 'include_pv': False}
+
+    def full_queue_env(steps):
+        sdc = started_env(steps=steps)
+        ls = sdc.ls_env
+        ls.tasks_queue.extend([{'day': ls.current_day, 'hour': ls.current_hour, 'utilization': 1}]
+                              * (ls.tasks_queue.maxlen - len(ls.tasks_queue)))
+        model = planning_model(sdc, 'oracle')
+        return model, SimCloner.shared_objects(model)
+
+    def replay(model, shared, n):
+        sim, co2, dropped = SimCloner.clone(model, shared), 0.0, 0
+        for _ in range(n):
+            _, _, _, truncs, info = sim.step(decode_joint_action(defer, 'discrete'))
+            co2 += info['agent_ls']['bat_CO2_footprint']
+            dropped += info['agent_ls']['ls_tasks_dropped']
+            if truncs['__all__']:
+                break
+        return sim, co2, dropped
+
+    plan = np.full(2, defer)  # 8 steps
+    model, shared = full_queue_env(5)
+    proxy = rollout_cost(model, shared, plan, {**params, 'end_cost': 'proxy'})
+    metric = rollout_cost(model, shared, plan, {**params, 'end_cost': 'metric'})
+    sim, _, dropped = replay(model, shared, 8)
+    ci = sim.ci_m.carbon_smooth[sim.ci_m.time_step:sim.ci_m.time_step + DAY]
+    check("mid-episode: the deferred tasks are dropped", dropped > 0, f"{dropped} tasks")
+    check("mid-episode: metric = proxy + dropped tasks at the terminal rate",
+          np.isclose(metric - proxy, params['task_kwh'] * float(np.mean(ci)) * dropped),
+          f"{(metric - proxy) / 1e3:.2f} kg for {dropped} tasks")
+
+    model, shared = full_queue_env(DAY - 6)  # the 8-step plan reaches the end of the 1-day episode
+    metric = rollout_cost(model, shared, plan, {**params, 'end_cost': 'metric'})
+    sim, co2, dropped = replay(model, shared, 8)
+    want = co2 + episode_end_task_g(sim) * (len(sim.ls_env.tasks_queue) + dropped)
+    check("episode end: metric = CO2 + (queued + dropped) at the metric's per-task rate",
+          dropped > 0 and np.isclose(metric, want), f"{dropped} dropped, {metric / 1e3:.2f} vs {want / 1e3:.2f} kg")
+
+
 def main():
     print("1. Clones are exact models and leave the live simulator untouched")
     sdc = started_env()
@@ -127,6 +172,9 @@ def main():
     }
     wrong = {s: split_label(s) for s, want in cases.items() if split_label(s) != want}
     check("eval_compare spec labels", not wrong, f"wrong: {wrong}" if wrong else "")
+
+    print("3b. end_cost=metric charges dropped tasks as unexecuted work (they never run)")
+    metric_drop_checks()
 
     print("4. One-day episodes vs do-nothing (same seed)")
     env = SustainDC(dict(SCENARIO))
