@@ -176,11 +176,85 @@ def main():
         finally:
             parallel.close()
         check("parallel rollouts identical to serial with the forecaster", m_par == m_serial)
+
+        print("7. Geo-distributed dispatch (GeoSustainDC)")
+        geo_dispatch_checks(model_path)
     finally:
         os.remove(model_path)
 
     print(f"\n{sum(results)}/{len(results)} checks passed")
     return all(results)
+
+
+def geo_dispatch_checks(model_path):
+    """Conservative headroom of the merit / greedy_ci dispatchers, and per-site MPCs with the forecaster."""
+    from eval_geo import run_episode as run_geo_episode
+    from geo_baselines import Dispatcher, GeoPolicy, conservative_headroom_units, make_dispatcher
+    from geo_sustaindc_env import GeoSustainDC
+    wl = {'model': model_path, 'q': 0.9, 'gamma': 0.05}
+    sites = [{'location': loc, 'workload_file': GOOGLE} for loc in ('ca', 'ny', 'wa')]
+    geo = GeoSustainDC({'sites': sites, 'days_per_episode': 1})
+    random.seed(5); np.random.seed(5)
+    geo.reset()
+    for _ in range(10):
+        geo.step({'dispatch': None})
+
+    d = Dispatcher('merit', wl)
+    d.hold = 4
+    d.reset(0)
+    room_c, room_m = d.room(geo), geo.headroom_units()
+    check("conservative headroom never above the myopic one", np.all(room_c <= room_m + 1e-9),
+          f"{np.round(room_c, 1)} vs {np.round(room_m, 1)}")
+    d1 = Dispatcher('merit', wl)
+    d1.hold = 1
+    d1.reset(0)
+    check("hold of one step: conservative = myopic headroom", np.allclose(d1.room(geo), room_m))
+
+    class Up:  # a forecaster that sees the load jump to full: no room left at any site
+        def forecast(self, y, t, n):
+            return np.ones(n)
+    from geo_baselines import local_tasks
+    room_up = conservative_headroom_units(geo, [Up()] * geo.n_sites, 4)
+    want = np.array([max(90 - local_tasks(geo, i, 1.0), 0) * geo.units_per_task[i] for i in range(geo.n_sites)])
+    check("a forecast load rise shrinks the headroom to what full local load leaves",
+          np.allclose(room_up, want) and np.all(room_up < room_m), f"{np.round(room_up, 1)} vs {np.round(room_m, 1)}")
+
+    twin = copy.deepcopy(geo)
+    for s in twin.sites:
+        t = s.workload_m.time_step
+        arr = s.workload_m.cpu_smooth.copy()
+        arr[t + 1:] = arr[t + 1:][::-1]
+        s.workload_m.cpu_smooth = arr
+    da, db = Dispatcher('merit', wl), Dispatcher('merit', wl)
+    for x in (da, db):
+        x.reset(0)
+    check("conservative weights identical whatever the sites' true future workload",
+          np.array_equal(da.weights(geo), db.weights(twin)))
+
+    for bad, kw in (('merit:wl', None), ('capacity:wl', wl), ('merit:fast', wl)):
+        try:
+            make_dispatcher(bad, kw); check(f"rejected: {bad} (wl={'set' if kw else 'unset'})", False)
+        except ValueError:
+            check(f"rejected: {bad} (wl={'set' if kw else 'unset'})", True)
+    check("GeoPolicy passes the hold to the dispatcher",
+          GeoPolicy('merit:wl', 'noop', dispatch_every=8, wl=wl).dispatcher.hold == 8)
+
+    geo = GeoSustainDC({'sites': sites, 'days_per_episode': 2})
+    m_my, fp_my = run_geo_episode(geo, GeoPolicy('merit', 'noop', 4), 1000)
+    m_wl, fp_wl = run_geo_episode(geo, GeoPolicy('merit:wl', 'noop', 4, wl), 1000)
+    check("merit:wl episode: same exogenous inputs as merit", fp_my == fp_wl)
+    check("merit:wl overflows no more than merit", m_wl['work_overflow'] <= m_my['work_overflow'] + 1e-9,
+          f"overflow {m_wl['work_overflow']:.3f} vs {m_my['work_overflow']:.3f} MWh-cap, dropped "
+          f"{m_wl['work_dropped']:.3f} vs {m_my['work_dropped']:.3f}, co2 adjusted "
+          f"{m_wl['co2_work_adjusted']:.0f} vs {m_my['co2_work_adjusted']:.0f} kg")
+
+    geo = GeoSustainDC({'sites': sites[:2], 'days_per_episode': 1})
+    spec = f'mpc_joint:horizon=8,block=4,samples=4,iters=1,forecast=persistence,wl_model={model_path}'
+    pol = GeoPolicy('merit:wl', spec, 4, wl)
+    m, _ = run_geo_episode(geo, pol, 1001)
+    check("per-site MPCs with the forecaster run under merit:wl",
+          all(p.wl is not None and p.wl.counts.sum() > 0 for p in pol.local) and m['steps'] == 96,
+          f"site bound coverage {[np.round(np.nanmean(p.wl.coverage()), 2) for p in pol.local]}")
 
 
 if __name__ == '__main__':  # required: rollout workers are started with 'spawn', which re-imports this module

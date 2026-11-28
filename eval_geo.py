@@ -7,6 +7,11 @@ intensity of every site) are checked to be identical across dispatchers.
 Run from the repo root, e.g.:
     python eval_geo.py --sites ca,ny,wa --month 6 --days 7 --n_episodes 5 \\
         --dispatch local,capacity,greedy_ci,merit,sb3:results/geo_dispatcher/<run>:best_model=ppo --local rule:ls,dc,bat
+Conservative headroom from the workload forecast (geo_baselines.py, workload_forecast.py):
+    python eval_geo.py --workloads GoogleClusteData_CPU_Data_Hourly_1.csv,GoogleClusteData_CPU_Data_Hourly_1.csv,\\
+GoogleClusteData_CPU_Data_Hourly_1.csv --dispatch local,merit,merit:wl \\
+        --wl_model trained_models/workload_forecast/google_nojuly.npz --wl_q 0.9
+Per-site controllers can use it too: --local mpc_joint:forecast=persistence,wl_model=<npz>,wl_q=0.9
 
 Dispatchers decide every --dispatch_every steps (default 4 = hourly, as the learned dispatcher) and hold their weights
 in between; `local` (no migration) is recomputed every step.
@@ -42,6 +47,7 @@ METRICS = [  # (name, unit)
     ('work_queued_end', 'MWh-cap'),
     ('work_migrated', 'MWh-cap'),   # pool work routed to a site other than its origin (net, per step)
     ('co2_work_adjusted', 'kgCO2'),  # co2 + unexecuted work at the fleet's mean marginal energy x mean CI
+    ('work_overflow', 'MWh-cap'),   # routed work beyond what a site could run that step (forced into its queue)
 ]
 
 
@@ -70,6 +76,7 @@ def run_episode(geo, policy, seed):
             m['work_submitted'] += i['ls_original_workload'] * cap_mwh[k]
             m['work_executed'] += i['ls_shifted_workload'] * cap_mwh[k]
             m['work_dropped'] += i['ls_tasks_dropped'] / 100 * cap_mwh[k]
+            m['work_overflow'] += i.get('ls_overflow_tasks', 0) / 100 * cap_mwh[k]
             share[k] += i['ls_shifted_workload'] * cap_mwh[k]
             ci_sum[k] += i['bat_avg_CI']
             amb_sum[k] += i['outside_temp']
@@ -120,10 +127,14 @@ def main():
     p.add_argument('--n_episodes', type=int, default=5)
     p.add_argument('--seed0', type=int, default=1000)
     p.add_argument('--dispatch', default='local,capacity,greedy_ci,merit',
-                   help=f'comma-separated, from {DISPATCHERS} or sb3:<run_dir>[:<model>] (train_geo_dispatcher.py); '
+                   help=f'comma-separated, from {DISPATCHERS}, greedy_ci:wl / merit:wl (conservative headroom, needs '
+                        '--wl_model) or sb3:<run_dir>[:<model>] (train_geo_dispatcher.py); '
                         'add =<label> to name one')
     p.add_argument('--dispatch_every', type=int, default=4, help='simulator steps per dispatch decision (4 = hourly)')
     p.add_argument('--local', default='noop', help='per-site controller spec (eval_compare.py syntax)')
+    p.add_argument('--wl_model', default='', help='workload quantile model (workload_forecast.py fit) for :wl dispatchers')
+    p.add_argument('--wl_q', type=float, default=0.9, help='quantile of the conservative headroom')
+    p.add_argument('--wl_gamma', type=float, default=0.05, help='conformal margin step')
     p.add_argument('--out_dir', default='')
     args = p.parse_args()
 
@@ -149,7 +160,8 @@ def main():
     seeds = [args.seed0 + k for k in range(args.n_episodes)]
     results, prints = {}, {}
     for d in dispatchers:
-        policy = GeoPolicy(specs[d], args.local, args.dispatch_every)
+        wl = {'model': args.wl_model, 'q': args.wl_q, 'gamma': args.wl_gamma} if args.wl_model else None
+        policy = GeoPolicy(specs[d], args.local, args.dispatch_every, wl)
         results[d], prints[d] = [], []
         for seed in seeds:
             m, fp = run_episode(geo, policy, seed)

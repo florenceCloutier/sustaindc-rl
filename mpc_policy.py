@@ -44,9 +44,11 @@ also used when a rollout reaches the end of the episode (the CI' window is then 
 `metric`, a rollout that reaches the end of the episode is charged what co2_work_adjusted charges instead: queued
 tasks x the marginal energy of one task at the episode's mean load and ambient (18 C setpoint) x the episode's mean
 CI, computed on the planning model's series (so the persistence forecast only sees its forecast), and the energy
-left in the battery is worth nothing. To plan on the evaluation metric itself, also set drop_w=0 and overdue_w=0:
-"dropped" tasks (deferred into a full queue) run in the same step in envs/carbon_ls.py and overdue tasks are run
-automatically, so co2_work_adjusted charges neither beyond their energy.
+left in the battery is worth nothing. To plan on the evaluation metric itself, also set overdue_w=0 (overdue tasks are
+run automatically, so co2_work_adjusted charges them only their energy). Dropped tasks (deferred into a full queue)
+are lost since envs/carbon_ls.py stopped running them in the same step; co2_work_adjusted charges them as unexecuted
+work (marginal energy x the episode's mean CI), so drop_w=1 (task_g, at the current CI) approximates the metric and
+drop_w=0 makes drops free for the planner.
 
 Usage (from the repo root), next to the other baselines (policy kind `mpc_joint`; `mpc` is mpc_value.py):
     python eval_compare.py --policy noop --policy mpc_joint=mpc_oracle \\
