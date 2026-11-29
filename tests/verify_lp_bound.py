@@ -64,10 +64,13 @@ def relaxation_violations(sdc, policy, seed, energy):
         k = i['ls_shifted_workload'] * 100
         # utilization is a whole number of tasks within [ns, ns + sh + cap]
         worst['u_range'] = max(worst['u_range'], abs(k - round(k)), ns - k, k - min(ns + sh + cap, 100))
-        # queue: Q' = Q + d - p with 0 <= d <= sh, 0 <= p <= cap and u = ns + sh - d + p
+        # queue: Q' = Q + d - p with d, r >= 0, d + r <= sh, 0 <= p <= cap, u = ns + sh - d - r + p and
+        # qmax r <= sh Q' (r = deferred tasks dropped, only into a full queue)
         dq = i['ls_tasks_in_queue'] - q_before
-        net = (ns + sh) - k  # = d - p
-        worst['queue_balance'] = max(worst['queue_balance'], abs(dq - net), -net - cap, net - sh)
+        r = i['ls_tasks_dropped']
+        net = (ns + sh) - k  # = d + r - p
+        worst['queue_balance'] = max(worst['queue_balance'], abs(dq - (net - r)), -(net - r) - cap, net - sh, -r,
+                                     ls.queue_max_len * r - sh * i['ls_tasks_in_queue'])
         # energy above the hull of the step (built exactly as in the LP)
         e, _ = energy.table(exo['amb'][t], exo['wb'][t])
         lines = lower_hull_lines(energy.u[ns:min(ns + sh + cap, 100) + 1], e[ns:min(ns + sh + cap, 100) + 1])
