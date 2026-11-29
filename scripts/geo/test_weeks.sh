@@ -17,6 +17,7 @@
 #   dual    DUAL_METHODS (default dual, dual_screen, dual_full)                        LP_TIME
 #   bounds  hindsight LP bounds battery+cooling and battery@15 (matches jmpc)          4 h
 #   ppo     ppo:$B3_RUN (EDF + NOOP) and ppo:$B3_RUN+jmpc (needs B3_RUN, a run trained with --train_weeks)  JMPC_TIME
+#   ppo_sample  ppo_sample:$B3_RUN: B3 with sampled routes (EDF + NOOP; needs B3_RUN)                   1 h
 # Settings (environment variables):
 #   SCENARIO (dccluster5), WEEKS (array range, 0-11), JMPC (jmpc spec, default ''), JMPC_TIME (04:00:00),
 #   LP_TIME (12:00:00), DUAL_METHODS, B3_RUN, EXTRA (extra geo_scaling.py arguments),
@@ -24,7 +25,7 @@
 # Every task: 1 CPU (the methods are single-threaded), 8 GB.
 # Outputs: $SDC_RUNS/EXP_NAME/geo/<group>/case_*.json (+ *_jmpc_log.csv), $SDC_RUNS/EXP_NAME/{jobs,slurm}.
 set -euo pipefail
-if [ $# -ne 2 ]; then sed -n '2,27p' "$0"; exit 1; fi
+if [ $# -ne 2 ]; then sed -n '2,28p' "$0"; exit 1; fi
 EXP=$1; GROUPS_=$2
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -52,7 +53,10 @@ for g in $GROUPS_; do
     ppo)    [ -n "${B3_RUN:-}" ] || { echo "group ppo needs B3_RUN=<run dir trained with --train_weeks>"; exit 1; }
             grep -q '"train_weeks": true' "$B3_RUN/config.json" || { echo "$B3_RUN was not trained with --train_weeks"; exit 1; }
             METHODS="ppo:$B3_RUN,ppo:$B3_RUN+jmpc"; TIME=$JMPC_TIME ;;
-    *) echo "Unknown group $g (base jmpc lp dual bounds ppo)"; exit 1 ;;
+    ppo_sample) [ -n "${B3_RUN:-}" ] || { echo "group ppo_sample needs B3_RUN"; exit 1; }
+            grep -q '"train_weeks": true' "$B3_RUN/config.json" || { echo "$B3_RUN was not trained with --train_weeks"; exit 1; }
+            METHODS="ppo_sample:$B3_RUN"; TIME=01:00:00 ;;
+    *) echo "Unknown group $g (base jmpc lp dual bounds ppo ppo_sample)"; exit 1 ;;
   esac
   name=tw_${SCENARIO}_${g}
   cat > "$OUT/jobs/$name.sh" <<JOB

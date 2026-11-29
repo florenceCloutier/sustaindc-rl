@@ -107,19 +107,21 @@ class RouterNet(nn.Module):
 
 
 class PPORouter:
-    """Router interface (reset / route) around a trained RouterNet; deterministic (argmax) by default."""
+    """Router interface (reset / route) around a trained RouterNet; deterministic (argmax) by default.
+    greedy=False samples each job's site from the policy, with its own generator seeded by `sample_seed` at every
+    reset (reproducible, independent of the global torch state)."""
 
-    def __init__(self, net, cfg, greedy=True):
-        self.net, self.cfg, self.greedy = net, cfg, greedy
+    def __init__(self, net, cfg, greedy=True, sample_seed=0):
+        self.net, self.cfg, self.greedy, self.sample_seed = net, cfg, greedy, int(sample_seed)
 
     @classmethod
-    def load(cls, run_dir, name='best', **overrides):
+    def load(cls, run_dir, name='best', greedy=True, sample_seed=0, **overrides):
         cfg = json.load(open(os.path.join(run_dir, 'config.json')))
         cfg.update({k: v for k, v in overrides.items() if v is not None})
         net = RouterNet(cfg['obs_dim'], cfg['job_dim'], cfg['n_sites'], cfg['hidden'])
         net.load_state_dict(torch.load(os.path.join(run_dir, f'{name}.pt')))
         net.eval()
-        return cls(net, cfg)
+        return cls(net, cfg, greedy, sample_seed)
 
     def reset(self, geo):
         if geo.n_sites != self.cfg['n_sites']:
@@ -133,6 +135,7 @@ class PPORouter:
         self.env.fc = ForecastModel(self.env.ci, [c['location'] for c in geo.site_configs], self.env.sigma24,
                                     rho=self.env.rho, seed=self.env.fc_seed)
         self.decision_seconds = []
+        self.gen = None if self.greedy else torch.Generator().manual_seed(self.sample_seed)
 
     def route(self, geo):
         t0 = time.time()
@@ -143,7 +146,7 @@ class PPORouter:
         with torch.no_grad():
             lg = self.net.logits(torch.from_numpy(o['glob'])[None], torch.from_numpy(o['jobs']),
                                  torch.from_numpy(o['mask']))
-        a = lg.argmax(1) if self.greedy else torch.distributions.Categorical(logits=lg).sample()
+        a = lg.argmax(1) if self.greedy else torch.multinomial(torch.softmax(lg, 1), 1, generator=self.gen).squeeze(1)
         self.decision_seconds.append(time.time() - t0)
         return a.numpy()
 

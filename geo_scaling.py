@@ -20,6 +20,8 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
                                whose answer to the prices changes within their forecast box
     dual_full                  dual with refined forecasts at every site (full information)
     ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run)
+    ppo_sample:<run_dir>       B3 with each job's site sampled from the policy instead of the argmax (seeded by the
+                               episode seed)
     <router>+jmpc              an unmodified router (greedy_ci, merit, ppo:<run_dir>, ...) with jmpc (geo_jmpc.py) as
                                every site's scheduler and controller: job-level MPC (CEM over start times, battery
                                planned around the resulting load, naive terminal value, cooling held at 15 C); settings
@@ -114,6 +116,10 @@ def make_method(name, args):
     if name.startswith('ppo:'):
         from geo_rl_jobs import PPORouter
         return 'router', PPORouter.load(name[4:], sigma24=args.sigma24, rho=args.rho, fc_seed=args.seed)
+    if name.startswith('ppo_sample:'):           # B3 with sampled (not argmax) routes, seeded by the episode seed
+        from geo_rl_jobs import PPORouter
+        return 'router', PPORouter.load(name[len('ppo_sample:'):], greedy=False, sample_seed=args.seed,
+                                        sigma24=args.sigma24, rho=args.rho, fc_seed=args.seed)
     raise ValueError(f'Unknown method {name!r}')
 
 
