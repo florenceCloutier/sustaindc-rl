@@ -41,12 +41,13 @@ class JobRoutingEnv:
         self.obs_dim = self.N * (SITE_FEATS + self.H)
         self.job_dim = JOB_FEATS + 2 * self.N
 
-    def reset(self, seed):
+    def reset(self, seed, start=None):
+        """start: optional (init_day, init_hour) in the first site's clock (geo_protocol.py); None = random start."""
         import random
         from geo_lp_oracle import exo_traces
         random.seed(seed)
         np.random.seed(seed)
-        self.geo.reset()
+        self.geo.reset(*(start or (None, None)))
         tr = exo_traces(self.geo, self.geo.horizon + 4 * self.H + 4)
         self.ci = np.stack([t['ci'] for t in tr])
         self.amb = np.stack([t['amb'] for t in tr])
@@ -147,9 +148,10 @@ class PPORouter:
         return a.numpy()
 
 
-def collect(env, net, seed):
-    """One episode with the stochastic policy. Returns per-step arrays and per-job arrays (with their step index)."""
-    o = env.reset(seed)
+def collect(env, net, seed, start=None):
+    """One episode with the stochastic policy. Returns per-step arrays and per-job arrays (with their step index).
+    start: optional (init_day, init_hour) passed to env.reset (None = random start)."""
+    o = env.reset(seed, start)
     G, R, V, D = [], [], [], []
     J, M, A, LP, SI = [], [], [], [], []
     co2 = late = 0.0
