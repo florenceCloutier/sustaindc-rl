@@ -126,8 +126,8 @@ class PPORouter:
             raise ValueError(f"router trained for {self.cfg['n_sites']} sites, env has {geo.n_sites}")
         self.env = JobRoutingEnv(geo, self.cfg['obs_hours'], self.cfg.get('sigma24', 0.0), self.cfg.get('rho', 0.3),
                                  self.cfg.get('fc_seed', 0))
-        from geo_lp_oracle import exo_traces
-        tr = exo_traces(geo, geo.horizon + 4 * self.env.H + 4)
+        from geo_lp_oracle import exo_traces_padded   # = exo_traces unless the look-ahead passes the data year end
+        tr = exo_traces_padded(geo, geo.horizon + 4 * self.env.H + 4)
         self.env.ci = np.stack([t['ci'] for t in tr])
         self.env.amb = np.stack([t['amb'] for t in tr])
         self.env.fc = ForecastModel(self.env.ci, [c['location'] for c in geo.site_configs], self.env.sigma24,
