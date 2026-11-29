@@ -46,8 +46,9 @@ Forecasts:
     Expected arrivals add to the energy / battery load only; they do not take capacity in the repair (they are not
     scheduled by this controller).
 
-Logged per site and step (self.log): number of queued jobs, best seeded cost, best cost (CEM improvement = seeded -
-best, >= 0), planning time.
+Logged per site and step (self.log, LOG_COLUMNS): number of queued jobs, best seeded cost, best cost (CEM
+improvement = seeded - best, >= 0), planning time, the best seeded plan (prev | now | latest | min_ci; 'empty' with no
+queue) and the winner (the best seed, or 'cem' when the search beat every seed by more than 1e-9 kg).
 
 Spec (geo_scaling.py: <router>+jmpc, --jmpc 'H=16,samples=256,...'): keys H (16), value (naive|none), forecast
 (realistic|perfect), dc_setpoint (15), samples (256), iters (3), arrivals (yesterday|none), ci_seed (0|1).
@@ -61,6 +62,7 @@ from mpc_value import (KNOWN_CI_STEPS, MPCPolicy, NaiveValue, blend_forecast, en
                        pv_setup)
 from sdc_eval.constants import NOOP
 
+LOG_COLUMNS = ('t', 'site', 'n_queued', 'seeded_cost_kg', 'best_cost_kg', 'plan_s', 'best_seed', 'winner')
 FALLBACK_STEPS = 4      # day-1 expected arrivals: target_util for the first hour, then the mean realized load
 
 
@@ -210,7 +212,7 @@ class JobSiteMPC:
         self.prev = [dict() for _ in range(geo.n_sites)]    # per site: job -> planned absolute start step
         self.bat_action = [NOOP['agent_bat']] * geo.n_sites
         self.last_plan = [None] * geo.n_sites               # per site: the chosen plan of the latest step (tests)
-        self.log = []                                        # (t, site, n_queued, seeded_cost, best_cost, plan_s)
+        self.log = []        # (t, site, n_queued, seeded_cost, best_cost, plan_s, best_seed, winner): LOG_COLUMNS
         self.target_util = float(geo.job_cfg['target_util'])
         for s in geo.sites:
             if pv_setup(s)[0] != 'off':
@@ -328,12 +330,14 @@ class JobSiteMPC:
             mask = np.arange(C)[None, :] < n_choice[:, None]
             prev = self.prev[i]
             fixed = [np.zeros(nq, np.int64), n_choice - 1]                         # all now, all at latest start
+            seed_names = ['now', 'latest']
             pc = np.array([prev.get(int(j), -1) for j in q])
             has = pc >= 0
             probs = mask / n_choice[:, None]
             if has.any():
                 p_off = np.where(has, np.clip(pc - t, 0, n_choice - 1), 0)          # new jobs: start now
                 fixed.insert(0, p_off)
+                seed_names.insert(0, 'prev')
                 others = np.maximum(n_choice - 1, 1)
                 bias = np.where(mask, 0.2 / others[:, None], 0.0)
                 bias[np.arange(nq), p_off] = 0.8
@@ -342,6 +346,7 @@ class JobSiteMPC:
             if self.ci_seed:
                 cmin = np.array([int(np.argmin(ci[:min(n, Hh)])) for n in n_choice])
                 fixed.append(cmin)
+                seed_names.append('min_ci')
             fixed = np.array(fixed)
             best_choice = best_util = best_occ = None
             for it in range(self.iters):
@@ -353,6 +358,7 @@ class JobSiteMPC:
                 rep, c, util, occ = evaluate(sample)
                 if it == 0:
                     seeded_cost = float(c[:len(fixed)].min())
+                    best_seed = seed_names[int(np.argmin(c[:len(fixed)]))]
                 order = np.argsort(c)
                 if best_cost is None or c[order[0]] < best_cost:
                     best_cost, best_choice = float(c[order[0]]), rep[order[0]].copy()
@@ -368,6 +374,7 @@ class JobSiteMPC:
             best_choice, c, best_util, best_occ = evaluate(np.zeros((1, 0), np.int64))
             seeded_cost = best_cost = float(c[0])
             best_choice, best_util, best_occ = best_choice[0], best_util[0], best_occ[0]
+            best_seed = 'empty'
         # battery action: MPCPolicy.plan_bat itself, on the chosen schedule's load
         a_bat, _ = self._bat_planner.plan_bat(float(battery.current_load), battery, ci,
                                               energy_kwh(coef, best_util) / 1e3, bat_terminal)
@@ -375,7 +382,8 @@ class JobSiteMPC:
         self.last_plan[i] = {'t': t, 'jobs': q, 'choice': best_choice, 'n_choice': n_choice, 'util': best_util,
                              'occ': best_occ, 'arrivals': A, 'running_util': R_util, 'cost': best_cost,
                              'seeded_cost': seeded_cost}
-        self.log.append((t, i, nq, seeded_cost, best_cost, time.time() - t0))
+        winner = 'cem' if best_cost < seeded_cost - 1e-9 else best_seed     # did the search beat every seed?
+        self.log.append((t, i, nq, seeded_cost, best_cost, time.time() - t0, best_seed, winner))
         return starts
 
     # -- scheduler / site-controller interface ------------------------------------------------------------------------
@@ -389,10 +397,13 @@ class JobSiteMPC:
     def summary(self):
         if not self.log:
             return {}
-        L = np.array(self.log, dtype=float)
+        L = np.array([row[:6] for row in self.log], dtype=float)
         nq, seeded, best, sec = L[:, 2], L[:, 3], L[:, 4], L[:, 5]
         imp = seeded - best
-        return {'jmpc_plan_s_mean': float(sec.mean()), 'jmpc_plan_s_max': float(sec.max()),
+        win = [row[7] for row in self.log if row[2] > 0]     # site-steps with a queue
+        wins = {f'jmpc_winner_{w}': float(np.mean([x == w for x in win])) if win else 0.0
+                for w in ('cem', 'prev', 'now', 'latest', 'min_ci')}
+        return {**wins, 'jmpc_plan_s_mean': float(sec.mean()), 'jmpc_plan_s_max': float(sec.max()),
                 'jmpc_queue_mean': float(nq.mean()), 'jmpc_queue_max': int(nq.max()),
                 'jmpc_improve_kg_mean': float(imp.mean()), 'jmpc_improve_frac': float(np.mean(imp > 1e-9)),
                 'jmpc_improve_rel_mean': float(np.mean(imp / np.maximum(np.abs(seeded), 1e-9)))}

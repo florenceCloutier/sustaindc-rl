@@ -130,9 +130,11 @@ def run_method(geo, name, args, start=None, log_path=None):
         out = run_jmpc_episode(geo, m, args.seed, start)
         out['jmpc'] = m.jmpc.describe()
         if log_path:
+            from geo_jmpc import LOG_COLUMNS
             with open(log_path, 'w') as f:
-                f.write('t,site,n_queued,seeded_cost_kg,best_cost_kg,plan_s\n')
-                f.writelines(','.join(f'{v:.6g}' for v in row) + '\n' for row in m.jmpc.log)
+                f.write(','.join(LOG_COLUMNS) + '\n')
+                f.writelines(','.join(v if isinstance(v, str) else f'{v:.6g}' for v in row) + '\n'
+                             for row in m.jmpc.log)
     elif kind == 'router':
         out = run_queue_episode(geo, m, args.seed, start=start)
         d = np.array(getattr(m, 'decision_seconds', []) or [np.nan])
@@ -343,7 +345,8 @@ def combine(out_dir):
                     row['week_date'] = c['week']['date']
                     row['test_month'] = c['week']['month']
                 for key in ('jmpc_plan_s_mean', 'jmpc_plan_s_max', 'jmpc_queue_mean', 'jmpc_queue_max',
-                            'jmpc_improve_frac', 'jmpc_improve_rel_mean'):
+                            'jmpc_improve_frac', 'jmpc_improve_rel_mean', 'jmpc_winner_cem', 'jmpc_winner_prev',
+                            'jmpc_winner_now', 'jmpc_winner_latest'):
                     if key in m:
                         row[key] = m[key]
             rows.append(row)

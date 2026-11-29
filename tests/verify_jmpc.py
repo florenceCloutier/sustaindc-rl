@@ -210,6 +210,16 @@ for i in range(g2.n_sites):
 check('day 1: target_util for the first steps, then the mean realized load, net of known load', ok_fb)
 check(f'day 2 (t={t}): yesterday\'s load of jobs that arrived after t-96 = independent loop', ok_y)
 
+print('8. Seed logging')
+row_ok = all(len(r) == 8 and r[6] in ('prev', 'now', 'latest', 'empty') and r[7] in ('cem', r[6]) for r in jm.log)
+cem_ok = all((r[7] == 'cem') == (r[4] < r[3] - 1e-9) for r in jm.log)
+sm = jm.summary()
+check('every log row names its best seed and winner', row_ok, f'{len(jm.log)} rows')
+check("winner is 'cem' exactly when the search beat every seed", cem_ok)
+check('winner shares sum to 1 over site-steps with a queue',
+      abs(sum(v for k, v in sm.items() if k.startswith('jmpc_winner_')) - 1) < 1e-9,
+      ', '.join(f"{k[12:]} {v:.2f}" for k, v in sm.items() if k.startswith('jmpc_winner_')))
+
 print('6. Spec parsing and defaults')
 d = make_jmpc('')
 check('defaults: H 16, samples/iters from MPCPolicy (256 / 3), naive value, realistic CI, 15 C, arrivals yesterday',
