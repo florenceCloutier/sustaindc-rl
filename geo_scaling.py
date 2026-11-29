@@ -375,11 +375,12 @@ def test_week_tables(cases, rows, out_dir):
     labels = list(dict.fromkeys(lbl for c in cases if 'week' in c for lbl in case_bounds(c)))
     months = sorted({r['test_month'] for r in wk})
     get = {(r['test_month'], r['method']): r for r in wk}
-    w = max(12, max(len(m) for m in methods) + 1)
+    show = {m: re.sub(r'(ppo(?:_sample)?):[^+]*', r'\1', m) for m in methods}   # ppo:<run dir> -> ppo
+    w = max(12, max(len(v) for v in show.values()) + 1)
 
     def table(title, key, fmt):
         print(f'\n{title}')
-        print(f"{'week':>11} " + ' '.join(f'{m[:w]:>{w}}' for m in methods))
+        print(f"{'week':>11} " + ' '.join(f'{show[m]:>{w}}' for m in methods))
         for mo in months:
             date = next(r['week_date'] for r in wk if r['test_month'] == mo)
             print(f'{date:>11} ' + ' '.join(f"{fmt(get[(mo, m)].get(key)):>{w}}" if (mo, m) in get else f"{'':>{w}}"
