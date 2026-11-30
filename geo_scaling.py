@@ -33,6 +33,8 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
                                every site's scheduler and controller: job-level MPC (CEM over start times, battery
                                planned around the resulting load, naive terminal value, cooling held at 15 C); settings
                                with --jmpc 'H=16,samples=256,...'
+    <router>+jmpc_plan         the same, but the router (greedy_ci, merit) tests room against jmpc's planned occupancy
+                               (geo_jmpc.route_with_plan) instead of running + queued load now
 and, with --bound, the hindsight LP bound (geo_lp_oracle geo_time, battery + cooling envelope) for "captured":
     captured(m) = (origin - m) / (origin - bound)
 --bounds adds more bounds, comma separated, each <site_flex>[@<setpoint C>], e.g. 'battery+cooling,battery@15' (the
@@ -87,12 +89,13 @@ def make_geo(args, month=None):
 def make_method(name, args):
     """('router', JobRouter), ('policy', act-policy) or ('jmpc', RouterWithJMPC)."""
     from geo_job_baselines import JOB_ROUTERS, JobRouter
-    if name.endswith('+jmpc'):
+    if name.endswith('+jmpc') or name.endswith('+jmpc_plan'):
         from geo_jmpc import RouterWithJMPC, make_jmpc
-        kind, router = make_method(name[:-len('+jmpc')], args)
+        base, _, tag = name.rpartition('+')
+        kind, router = make_method(base, args)
         if kind != 'router':
             raise ValueError(f'{name}: jmpc pairs with a router (origin, greedy_ci, merit, ppo:<dir>), not {kind!r}')
-        return 'jmpc', RouterWithJMPC(router, make_jmpc(args.jmpc))
+        return 'jmpc', RouterWithJMPC(router, make_jmpc(args.jmpc), plan_room=tag == 'jmpc_plan')
     kw = {'window_h': args.window_h, 'levels': args.levels, 'admission': args.admission}
     fc = {'sigma24': args.sigma24, 'rho': args.rho, 'fc_seed': args.seed}
     if name in JOB_ROUTERS:

@@ -34,7 +34,10 @@ Each site runs its own controller every 15-minute step, after the router has pla
 
 Forecasts:
   * CI: as MPCPolicy (`realistic`: the current value + the env's 8-step forecast, then yesterday's profile anchored on
-    the last known value; `perfect`: the truth). The past day's CI window for the terminal also as MPCPolicy.
+    the last known value; `perfect`: the truth), or `model`: the measured current value, then the median of the
+    region's trained direct CI forecaster fed with the CI observed so far (forecast/quantile.py, the same forecaster
+    and call as geo_mpc_forecast.ForecastInputs._ci_window, so jmpc sees what the forecast-only planners see). The
+    past day's CI window for the terminal as MPCPolicy (observed data in every mode).
   * Expected arrivals (`arrivals`):
       yesterday (default)  load at step t+k-96 of the jobs routed to this site that arrived after step t-96 (i.e.
                            yesterday's load from work that was not known at the corresponding time yesterday), from
@@ -42,6 +45,12 @@ Forecasts:
                            day 1 (t < 96): max(0, m - known load at k), with m the site's mean realized utilization so
                            far in the episode (target_util for the first FALLBACK_STEPS steps) and known load = running
                            jobs + queued jobs started now.
+      fc:<mode>            the fleet workload forecaster of the forecast-only planners (forecast/arrival_bundles.py
+                           ForecastBundles, <mode> = step_median, median, q90, q<NN>, ...): its bundles for the next
+                           hours (job powers, durations, release steps) give the fleet's expected load from future
+                           arrivals at each step of the horizon; site i expects the share of it that the router has
+                           sent to i so far in the episode (by work; capacity share before any routing), over its
+                           capacity. The forecaster refuses targets on its training days (ValueError).
       none                 no expected arrivals.
     Expected arrivals add to the energy / battery load only; they do not take capacity in the repair (they are not
     scheduled by this controller).
@@ -51,7 +60,8 @@ improvement = seeded - best, >= 0), planning time, the best seeded plan (prev | 
 queue) and the winner (the best seed, or 'cem' when the search beat every seed by more than 1e-9 kg).
 
 Spec (geo_scaling.py: <router>+jmpc, --jmpc 'H=16,samples=256,...'): keys H (16), value (naive|none), forecast
-(realistic|perfect), dc_setpoint (15), samples (256), iters (3), arrivals (yesterday|none), ci_seed (0|1).
+(realistic|perfect|model), dc_setpoint (15), samples (256), iters (3), arrivals (yesterday|none|fc:<mode>),
+ci_seed (0|1).
 """
 import time
 
@@ -195,13 +205,18 @@ class JobSiteMPC:
         self.n_elite = max(2, int((d.n_elite / d.samples if elite_frac is None else elite_frac) * self.samples))
         self.smoothing = float(d.smoothing if smoothing is None else smoothing)
         self.bat_grid = int(d.bat_grid if bat_grid is None else bat_grid)
-        if arrivals not in ('yesterday', 'none'):
-            raise ValueError(f'arrivals must be yesterday or none, got {arrivals!r}')
-        if forecast not in ('realistic', 'perfect'):
-            raise ValueError(f'forecast must be realistic or perfect, got {forecast!r}')
+        if arrivals not in ('yesterday', 'none') and not arrivals.startswith('fc:'):
+            raise ValueError(f'arrivals must be yesterday, none or fc:<mode>, got {arrivals!r}')
+        if forecast not in ('realistic', 'perfect', 'model'):
+            raise ValueError(f'forecast must be realistic, perfect or model, got {forecast!r}')
         self.arrivals, self.ci_seed = arrivals, bool(int(ci_seed)) if not isinstance(ci_seed, bool) else ci_seed
-        self._bat_planner = MPCPolicy(H=self.H, value='naive', forecast=forecast, dc_setpoint=dc_setpoint,
-                                      bat_grid=self.bat_grid)
+        # plan_bat reads only the CI it is given (this controller's forecast), not the planner's forecast mode
+        self._bat_planner = MPCPolicy(H=self.H, value='naive', forecast='realistic' if forecast == 'model' else forecast,
+                                      dc_setpoint=dc_setpoint, bat_grid=self.bat_grid)
+        self.future = None
+        if self.arrivals.startswith('fc:'):
+            from forecast.arrival_bundles import ForecastBundles
+            self.future = ForecastBundles(self.arrivals[3:])
 
     def describe(self):
         return (f'jmpc(H={self.H}, value={self.value.name}, forecast={self.forecast}, setpoint={self.dc_setpoint}, '
@@ -217,12 +232,34 @@ class JobSiteMPC:
         for s in geo.sites:
             if pv_setup(s)[0] != 'off':
                 raise NotImplementedError('jmpc plans the battery without on-site PV (DCcluster-Opt sites have none)')
+        if self.forecast == 'model':
+            import os
+            from forecast.quantile import SeriesQuantileModel
+            from geo_mpc_forecast import CI_MODEL_DIR
+            models = {}
+            self.ci_models = []
+            for cfg in geo.site_configs:
+                region = cfg['location'].split(':')[1]
+                if region not in models:
+                    models[region] = SeriesQuantileModel.load(os.path.join(CI_MODEL_DIR, f'{region}_direct.npz'))
+                self.ci_models.append(models[region])
+        if self.future is not None:
+            self.future.reset(geo)
+        self._fleet = (None, None)                          # (t, fleet expected load from future arrivals, W)
 
     # -- forecasts -------------------------------------------------------------------------------------------------
-    def _ci(self, sdc, horizon):
+    def _ci(self, sdc, horizon, i=None):
         t, series = sdc.ci_m.time_step, sdc.ci_m.carbon_smooth
         if self.forecast == 'perfect':
             ci = np.array(series[t:t + horizon], dtype=float)
+        elif self.forecast == 'model':
+            y = np.asarray(series, dtype=float)
+            m = self.ci_models[i]
+            norm = float(m.extra['norm'])
+            ci = np.empty(horizon)
+            ci[0] = y[t]                                     # measured now
+            if horizon > 1:
+                ci[1:] = m.forecast(y[:t + 1] / norm, t, horizon - 1, q=0.5) * norm   # past only
         else:
             ci = blend_forecast(series, t, horizon, min(horizon, 1 + KNOWN_CI_STEPS))
         past = np.asarray(series[t - DAY:t], float)
@@ -234,6 +271,8 @@ class JobSiteMPC:
         if self.arrivals == 'none':
             return np.zeros(horizon)
         t = geo.t
+        if self.future is not None:
+            return self._forecast_arrivals(geo, i, horizon)
         if t < DAY:
             hist = np.asarray(geo.util_history)
             m = self.target_util if t < FALLBACK_STEPS or not len(hist) else float(hist[:, i].mean())
@@ -250,6 +289,33 @@ class JobSiteMPC:
         frac = np.where(run, np.clip(en - tau[None, :], 0.0, 1.0), 0.0)
         return (geo.size[j, i][:, None] * frac).sum(0)
 
+    def _fleet_future_load(self, geo, horizon):
+        """(horizon,) fleet load (W) at steps t .. t + horizon - 1 from the work the forecaster expects to arrive after
+        this step (one computation per step, shared by the sites)."""
+        t = geo.t
+        if self._fleet[0] == t and len(self._fleet[1]) >= horizon:
+            return self._fleet[1][:horizon]
+        self.future.observe(geo, t)
+        k = np.arange(horizon)[None, :]
+        load = np.zeros(horizon)
+        for b in self.future.bundles(geo, t, 0).values():
+            rel, p, d = b['release'][:, None], b['power_w'][:, None], b['dur'][:, None]
+            load += (p * np.where(k >= rel, np.clip(d - (k - rel), 0.0, 1.0), 0.0)).sum(0)
+        self._fleet = (t, load)
+        return load
+
+    def _forecast_arrivals(self, geo, i, horizon):
+        """Site i's expected utilization from future arrivals (arrivals='fc:<mode>', module docstring)."""
+        n = int(np.searchsorted(geo.arrival, geo.t, side='right'))
+        j = np.arange(n)
+        j = j[geo.site[j] >= 0]
+        work = geo.power_w[j] * geo.dur[j]
+        if len(j) and work.sum() > 0:
+            share = float(work[geo.site[j] == i].sum() / work.sum())
+        else:
+            share = float(geo.cap_w[i] / geo.cap_w.sum())
+        return share * self._fleet_future_load(geo, horizon) / float(geo.cap_w[i])
+
     # -- planning one site -------------------------------------------------------------------------------------------
     def plan_site(self, geo, i):
         t0 = time.time()
@@ -257,7 +323,7 @@ class JobSiteMPC:
         remaining = int(geo.horizon - t)
         Hh = max(1, min(self.H, remaining))
         at_end = remaining <= self.H
-        ci, ci_win = self._ci(sdc, Hh)
+        ci, ci_win = self._ci(sdc, Hh, i)
         coef = energy_coefficients(sdc, self.dc_setpoint)
         battery = sdc.bat_env.battery
         floor = battery.soc_min * battery.capacity
@@ -409,12 +475,76 @@ class JobSiteMPC:
                 'jmpc_improve_rel_mean': float(np.mean(imp / np.maximum(np.abs(seeded), 1e-9)))}
 
 
+def planned_occupancy(geo, jmpc, W):
+    """(n_sites, W) occupancy (fraction of capacity) each site expects over steps t .. t + W - 1: jmpc's plan of the
+    previous step (running jobs + queued jobs at their planned starts), shifted by one step and held at its last value
+    past its end; before the first plan (or when a site's plan is stale), running + queued load now, held flat (what
+    the routers use)."""
+    t = geo.t
+    flat = geo.committed_load()
+    queues = geo.site_groups()['queue']
+    out = np.empty((geo.n_sites, W))
+    for i in range(geo.n_sites):
+        p = jmpc.last_plan[i] if getattr(jmpc, 'last_plan', None) else None
+        if p is None or p['t'] != t - 1:
+            out[i] = flat[i] + geo.size[queues[i], i].sum()
+            continue
+        occ = np.asarray(p['occ'], float)[1:]
+        if not len(occ):
+            occ = np.asarray(p['occ'], float)[-1:]
+        out[i, :min(W, len(occ))] = occ[:W]
+        out[i, len(occ):] = occ[-1]
+    return out
+
+
+def route_with_plan(router, geo, occ):
+    """The JobRouter's own routing (same site order, same earliest-latest-start order of the arrivals, same fallback)
+    with the room test made against the planned occupancy occ (n_sites, W) instead of the load of running + queued jobs
+    now: a job fits at a site if some start before its latest start (within the plan window) keeps the site's planned
+    occupancy within capacity over the job's run; it is then added to that site's profile at its earliest such start.
+    Returns the route array (as JobRouter.route)."""
+    arr = geo.arrivals()
+    out = np.full(len(arr), -1, dtype=np.int64)
+    if router.kind == 'origin' or len(arr) == 0:
+        return out
+    occ = occ.copy()
+    W = occ.shape[1]
+    score = (router.ci if router.kind == 'greedy_ci' else router.A)[:, geo.t]
+    order = np.argsort(score)
+    for k in np.argsort(geo.latest_start[arr], kind='stable'):
+        j = arr[k]
+        if geo.rigid[j]:
+            out[k] = geo.origin[j]
+            continue
+        last = int(min(max(np.floor(geo.latest_start[j] - geo.t + 1e-9), 0), W - 1))
+        d = int(np.ceil(geo.dur[j] - 1e-9))
+        placed = False
+        for i in order:
+            size = geo.size[j, i]
+            for c in range(last + 1):
+                if np.all(occ[i, c:c + d] + size <= geo.cap + 1e-12):
+                    occ[i, c:c + d] += size
+                    out[k], placed = i, True
+                    break
+            if placed:
+                break
+        if not placed:                                         # nowhere: the least occupied site now (as JobRouter)
+            i = int(np.argmin(occ[:, 0]))
+            occ[i, :d] += geo.size[j, i]
+            out[k] = i
+    return out
+
+
 class RouterWithJMPC:
     """An unmodified router (JobRouter, PPORouter) for the arrivals + jmpc as every site's scheduler and controller.
-    act(geo) -> GeoJobsDC site_queue action."""
+    act(geo) -> GeoJobsDC site_queue action. plan_room=True (methods <router>+jmpc_plan): the router (a JobRouter)
+    tests room against jmpc's planned occupancy (route_with_plan) instead of running + queued load now, so jobs jmpc
+    holds for a cleaner hour do not count as capacity in use."""
 
-    def __init__(self, router, jmpc):
-        self.router, self.jmpc = router, jmpc
+    def __init__(self, router, jmpc, plan_room=False):
+        self.router, self.jmpc, self.plan_room = router, jmpc, bool(plan_room)
+        if self.plan_room and not hasattr(router, 'kind'):
+            raise ValueError('plan_room needs a JobRouter (origin, greedy_ci, merit)')
 
     def reset(self, geo, seed=0):
         self.router.reset(geo)
@@ -423,7 +553,12 @@ class RouterWithJMPC:
 
     def act(self, geo):
         t0 = time.time()
-        geo.route(self.router.route(geo))
+        if self.plan_room:
+            r0 = time.time()
+            geo.route(route_with_plan(self.router, geo, planned_occupancy(geo, self.jmpc, self.jmpc.H)))
+            self.router.decision_seconds.append(time.time() - r0)
+        else:
+            geo.route(self.router.route(geo))
         starts = self.jmpc.starts(geo)
         acts = self.jmpc.site_actions(geo)
         self.decision_seconds.append(time.time() - t0)
