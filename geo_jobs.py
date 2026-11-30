@@ -27,6 +27,18 @@ Each 15-minute step:
   5. each site's utilization = sum over running jobs of size x (fraction of this step it runs): a 40-min job of 2%
      adds 2%, 2%, 1.33%; the site's DC model runs with it (SustainDC.set_external_utilization).
 
+Routing modes (`routing`):
+  * 'pool' (default): the steps above. Pending jobs form one fleet-wide pool; the dispatcher decides both where and
+    when, and a due job falls back to the site with most room if its origin is full.
+  * 'site_queue': where and when are split, so each site has its own controlled state (a restless arm):
+      a. every job is routed to one site's queue in the step it arrives (action['route']; rigid jobs: origin;
+         missing / -1: origin), and never moves again;
+      b. each site starts jobs from its own queue (action['starts']: per site, the queued jobs to start now, in order;
+         None = earliest deadline first whenever a job fits);
+      c. a queued job at its latest start is force-started at its own site if there is room, else it keeps waiting
+         (an SLA violation): no fallback to another site.
+    Utilization, physics and metrics are the same as in 'pool'.
+
 Usage:
     geo = GeoJobsDC({'sites': [{'location': 'dcc:US-CAL-CISO'}, {'location': 'dcc:DE-LU'}], 'target_util': 0.5})
     geo.reset()
@@ -54,9 +66,34 @@ JOB_DEFAULTS = {
     'rigid_fraction': 0.0,     # jobs that must start at their origin on arrival
     'cap': 1.0,                # max committed load per site (fraction of capacity)
     'jobs_file': JOBS_FILE,
+    'routing': 'pool',         # 'pool' or 'site_queue' (see the module docstring)
+    'record_steps': False,     # keep a per-step log for figures (step_log(): CI, load, battery, setpoint, CO2, routing)
 }
+ROUTING_MODES = ('pool', 'site_queue')
 
 _TRACE = {}
+
+
+class JobSizes:
+    """size[j, i] = power_w[j] / cap_w[i] (fraction of site i's IT capacity) without the (jobs x sites) matrix, which
+    does not fit in memory at hundreds of sites. Indexing as numpy's: size[j, i], size[jobs, i], size[:, i],
+    size[jobs, sites] (paired), size[jobs] or size[j] (rows over every site)."""
+
+    def __init__(self, power_w, cap_w):
+        self.power_w, self.cap_w = power_w, cap_w
+        self.shape = (len(power_w), len(cap_w))
+
+    def __getitem__(self, key):
+        r, c = key if isinstance(key, tuple) else (key, slice(None))
+        p, k = self.power_w[r], self.cap_w[c]
+        if isinstance(c, slice):                 # rows x every (selected) site
+            return np.multiply.outer(p, 1.0 / k)
+        if isinstance(r, slice):
+            return np.multiply.outer(p, 1.0 / k) if np.ndim(k) else p / k
+        return p / k                             # scalar, (jobs, one site) or paired arrays
+
+    def __array__(self, dtype=None):
+        return self[:, :] if dtype is None else self[:, :].astype(dtype)
 
 
 def load_trace(path=JOBS_FILE):
@@ -93,6 +130,9 @@ class GeoJobsDC(GeoSustainDC):
         self.trace = load_trace(self.job_cfg['jobs_file'])
         self.cap_w = self.capacity_mw * 1e6
         self.cap = float(self.job_cfg['cap'])
+        self.routing = self.job_cfg['routing']
+        if self.routing not in ROUTING_MODES:
+            raise ValueError(f"routing must be one of {ROUTING_MODES}, got {self.routing!r}")
         sla = float(self.job_cfg['sla_multiplier'])
         if sla < 1.0:
             raise ValueError(f'sla_multiplier must be >= 1, got {sla}')
@@ -114,9 +154,19 @@ class GeoJobsDC(GeoSustainDC):
         self.start_step = np.full(self.n_jobs, -1, dtype=np.int64)
         self.end_step = np.full(self.n_jobs, np.inf)
         self.forced = np.zeros(self.n_jobs, dtype=bool)
+        self.active = np.zeros(0, dtype=np.int64)            # jobs with status 1 or 2, increasing index
+        self._groups = None                                  # per-site queues / running jobs, rebuilt on change
         self._arrive()
         self.totals = {'co2_kg': 0.0, 'energy_mwh': 0.0, 'it_mwh': 0.0, 'hvac_mwh': 0.0, 'water_l': 0.0}
         self.util_history = []
+        if self.job_cfg['record_steps']:
+            names = [str(c['location']).split(':')[1] if ':' in str(c['location']) else str(c['location'])
+                     for c in self.site_configs]
+            self.log_regions = sorted(set(names))
+            self.site_region = np.array([self.log_regions.index(r) for r in names])
+            R = len(self.log_regions)
+            self._log = {k: [] for k in ('ci', 'util', 'soc', 'setpoint', 'co2_kg', 'routed')}
+            self._routed_now = np.zeros((R, R))
         return obs
 
     def _make_jobs(self):
@@ -142,11 +192,16 @@ class GeoJobsDC(GeoSustainDC):
         self.rigid = rng.random(self.n_jobs) < cfg['rigid_fraction']
         # origin: population weight x business-hours activity in each site's local standard time
         utc_hour = ((self.utc0 + self.arrival) // 4) % 24
-        local_hour = (utc_hour[:, None] + self.utc_offsets[None, :].astype(int)) % 24
+        local_hour = (np.arange(24)[:, None] + self.utc_offsets[None, :].astype(int)) % 24      # per UTC hour
         w = self.population_weight[None, :] * np.where((local_hour >= 8) & (local_hour < 20), 1.0, 0.3)
         cdf = np.cumsum(w / w.sum(1, keepdims=True), axis=1)
-        self.origin = np.minimum((rng.random(self.n_jobs)[:, None] > cdf).sum(1), self.n_sites - 1)
-        self.size = self.power_w[:, None] / self.cap_w[None, :]  # (jobs, sites): fraction of each site's capacity
+        u = rng.random(self.n_jobs)
+        self.origin = np.zeros(self.n_jobs, dtype=np.int64)
+        for h in range(24):                      # number of cdf entries below u, per UTC hour
+            sel = utc_hour == h
+            self.origin[sel] = np.searchsorted(cdf[h], u[sel], side='left')
+        self.origin = np.minimum(self.origin, self.n_sites - 1)
+        self.size = JobSizes(self.power_w, self.cap_w)  # size[j, i]: fraction of site i's capacity
         self._arr_ptr = 0
 
     def _arrive(self):
@@ -154,18 +209,46 @@ class GeoJobsDC(GeoSustainDC):
         j1 = int(np.searchsorted(self.arrival, self.t, side='right'))
         self.status[j0:j1] = 1
         self._arr_ptr = j1
+        if j1 > j0:
+            self.active = np.r_[self.active, np.arange(j0, j1)]
+            self._groups = None
+
+    # -- active-job bookkeeping (everything below scans the arrived, unfinished jobs only) ---------------------------
+    def site_groups(self):
+        """{'queue': per site, its waiting jobs (earliest latest-start first), 'running': per site, its running jobs,
+        'unrouted': waiting jobs without a site (arrival order)}. Cached until a job arrives, starts, ends or is routed."""
+        if self._groups is None:
+            a = self.active
+            st, si = self.status[a], self.site[a]
+            run = a[st == 2]
+            wait = a[(st == 1) & (si >= 0)]
+            wait = wait[np.lexsort((self.latest_start[wait], self.site[wait]))]     # by site, then latest start
+            g = {'queue': np.split(wait, np.searchsorted(self.site[wait], np.arange(1, self.n_sites))),
+                 'running': [], 'unrouted': a[(st == 1) & (si < 0)]}
+            run = run[np.argsort(self.site[run], kind='stable')]
+            g['running'] = np.split(run, np.searchsorted(self.site[run], np.arange(1, self.n_sites)))
+            self._groups = g
+        return self._groups
+
+    def running(self, i=None):
+        """Running jobs (of site i, or all), increasing index."""
+        if i is None:
+            a = self.active
+            return a[self.status[a] == 2]
+        return np.sort(self.site_groups()['running'][i])
 
     # -----------------------------------------------------------------------------------------------------------------
     def committed_load(self):
         """Per-site load committed by running jobs during the current step (capacity check)."""
-        run = np.flatnonzero(self.status == 2)
+        run = self.running()
         load = np.zeros(self.n_sites)
         np.add.at(load, self.site[run], self.size[run, self.site[run]])
         return load
 
     def pending_jobs(self):
         """Indices of pending jobs, earliest latest-start first."""
-        p = np.flatnonzero(self.status == 1)
+        a = self.active
+        p = a[self.status[a] == 1]
         return p[np.argsort(self.latest_start[p], kind='stable')]
 
     def pending_view(self):
@@ -184,6 +267,7 @@ class GeoJobsDC(GeoSustainDC):
         load[i] += self.size[j, i]
         self.status[j], self.site[j], self.start_step[j] = 2, i, self.t
         self.end_step[j] = self.t + self.dur[j]
+        self._groups = None
         return True
 
     def schedule(self, assign):
@@ -216,9 +300,54 @@ class GeoJobsDC(GeoSustainDC):
                         self.forced[j] = True
                         break
 
+    # -- site_queue mode ------------------------------------------------------------------------------------------
+    def arrivals(self):
+        """Jobs that arrived and are not routed yet (site_queue mode: this step's arrivals), in arrival order."""
+        return self.site_groups()['unrouted']
+
+    def queue(self, i):
+        """Jobs waiting in site i's queue, earliest latest-start first."""
+        return self.site_groups()['queue'][i]
+
+    def route(self, route):
+        """Route this step's arrivals to site queues. `route`: site per job of arrivals() (-1 = origin), or a dict
+        {job: site}, or None (everyone to its origin). Rigid jobs always go to their origin."""
+        arr = self.arrivals()
+        if isinstance(route, dict):
+            dest = np.array([route.get(int(j), -1) for j in arr], dtype=np.int64)
+        elif route is None:
+            dest = np.full(len(arr), -1, dtype=np.int64)
+        else:
+            dest = np.asarray(route, dtype=np.int64).reshape(-1)
+            if len(dest) != len(arr):
+                raise ValueError(f'route has {len(dest)} entries for {len(arr)} arrivals')
+        bad = (dest < 0) | (dest >= self.n_sites) | self.rigid[arr]
+        dest[bad] = self.origin[arr[bad]]
+        self.site[arr] = dest
+        self._groups = None
+        if self.job_cfg['record_steps'] and len(arr):
+            np.add.at(self._routed_now, (self.site_region[self.origin[arr]], self.site_region[dest]),
+                      self.power_w[arr] * self.dur[arr])
+
+    def start_local(self, starts):
+        """Start queued jobs at their own sites. `starts`: per site, a list of queued jobs to start now (tried in
+        order; jobs that do not fit stay queued), or None for earliest-deadline-first. Then force-start due jobs at
+        their own site when they fit."""
+        load = self.committed_load()
+        queues = self.site_groups()['queue']      # starting at site i leaves the other queues unchanged
+        for i in range(self.n_sites):
+            q = queues[i]
+            todo = q if starts is None or starts[i] is None else [j for j in starts[i] if self.status[j] == 1 and self.site[j] == i]
+            for j in todo:
+                self._try_start(int(j), i, load)
+            q = q[self.status[q] == 1]
+            for j in q[self.latest_start[q] < self.t + 1]:
+                if self._try_start(int(j), i, load):
+                    self.forced[j] = True
+
     def utilization(self):
         """Per-site utilization of the current step: running jobs x the fraction of the step they run."""
-        run = np.flatnonzero(self.status == 2)
+        run = self.running()
         frac = np.clip(self.end_step[run] - self.t, 0.0, 1.0)
         u = np.zeros(self.n_sites)
         np.add.at(u, self.site[run], self.size[run, self.site[run]] * frac)
@@ -226,8 +355,13 @@ class GeoJobsDC(GeoSustainDC):
 
     # -----------------------------------------------------------------------------------------------------------------
     def step(self, action):
-        """action: {'assign': per pending job site or -1 (see schedule), 'sites': [site action dict] * N or None}."""
-        self.schedule(action.get('assign'))
+        """action: {'assign': per pending job site or -1 (see schedule), 'sites': [site action dict] * N or None}
+        in 'pool' mode; {'route': ..., 'starts': ..., 'sites': ...} in 'site_queue' mode (see route, start_local)."""
+        if self.routing == 'site_queue':
+            self.route(action.get('route'))
+            self.start_local(action.get('starts'))
+        else:
+            self.schedule(action.get('assign'))
         u = self.utilization()
         self.util_history.append(u)
         site_actions = action.get('sites') or [dict(NOOP)] * self.n_sites
@@ -245,12 +379,38 @@ class GeoJobsDC(GeoSustainDC):
             self.totals['it_mwh'] += common['dc_ITE_total_power_kW'] * STEP_HOURS / 1e3
             self.totals['hvac_mwh'] += common['dc_HVAC_total_power_kW'] * STEP_HOURS / 1e3
             self.totals['water_l'] += common['dc_water_usage']
+        if self.job_cfg['record_steps']:
+            g = lambda k: np.array([c.get(k, np.nan) for c in site_info], dtype=float)  # noqa: E731
+            self._log['ci'].append(g('bat_avg_CI'))
+            self._log['util'].append(np.asarray(u, dtype=float))
+            self._log['soc'].append(g('bat_SOC'))
+            self._log['setpoint'].append(g('dc_crac_setpoint'))
+            self._log['co2_kg'].append(g('bat_CO2_footprint') / 1e3)
+            self._log['routed'].append(self._routed_now)
+            self._routed_now = np.zeros_like(self._routed_now)
         self.t += 1
-        self.status[(self.status == 2) & (self.end_step <= self.t)] = 3
+        a = self.active
+        done = a[(self.status[a] == 2) & (self.end_step[a] <= self.t)]
+        self.status[done] = 3
+        if len(done):
+            self.active = a[self.status[a] != 3]
+            self._groups = None
         self._arrive()
         truncated |= self.t >= self.horizon
         info = {'sites': site_info, 'utilization': u}
         return {'sites': site_obs}, reward, False, truncated, info
+
+    def step_log(self):
+        """The per-step log (record_steps=True): arrays (steps, sites) for ci (g/kWh, true), util, soc, setpoint,
+        co2_kg; routed (steps, regions, regions): job work (W x steps) routed from origin region to destination
+        region in each step; plus the region names and each site's region index."""
+        if not self.job_cfg['record_steps']:
+            return None
+        out = {k: np.array(v) for k, v in self._log.items()}
+        out['regions'] = np.array(self.log_regions)
+        out['site_region'] = self.site_region
+        out['capacity_mw'] = np.asarray(self.capacity_mw, dtype=float)
+        return out
 
     def episode_metrics(self):
         started = self.status >= 2
