@@ -34,9 +34,10 @@ FIXED_SETS = {
     'us4': ['US-CAL-CISO', 'US-NY-NYIS', 'US-TEX-ERCO', 'US-MIDA-PJM'],
     'eu_asia': ['DE-LU', 'GB', 'JP-TK', 'KR', 'SG'],
 }
-# region sets with seeded site variants (make_sites): n5 = AU-NSW, AU-VIC, BR-SP, CA-ON, CL-SIC; these cover the rest
+# region sets with seeded site variants (make_sites): n5 = AU-NSW, AU-VIC, BR-SP, CA-ON, CL-SIC; these cover the rest.
+# Seeds chosen so each fleet totals 5 MW like n5 (similar arrivals per epoch, so B1 stays under its solve limit).
 VARIANT_SETS = {
-    'v5eu': (['DE-LU', 'GB', 'JP-TK', 'KR', 'SG'], 1),
+    'v5eu': (['DE-LU', 'GB', 'JP-TK', 'KR', 'SG'], 11),
     'v4us': (['US-CAL-CISO', 'US-MIDA-PJM', 'US-NY-NYIS', 'US-TEX-ERCO'], 2),
     'v5za': (['ZA', 'GB', 'KR', 'US-NY-NYIS', 'AU-VIC'], 3),
 }
