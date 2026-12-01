@@ -54,7 +54,7 @@ def window_len(geo):
 def snapshot(pol, geo, W=None):
     """Site state at the current step for the decoder and the evaluator (arrays over a W-step window)."""
     N, t = geo.n_sites, geo.t
-    W = int(min(W or window_len(geo), pol.T - t))
+    W = int(min(max(W or 0, window_len(geo)), pol.T - t))
     tau = t + np.arange(W)
     run = geo.running()
     rs, rsite = geo.size[run, geo.site[run]], geo.site[run]
@@ -72,6 +72,7 @@ def snapshot(pol, geo, W=None):
         'q_site': geo.site[q].astype(np.int64), 'q_size': geo.size[q, geo.site[q]].astype(np.float64),
         'q_dur': geo.dur[q].astype(np.float64), 'q_ls': (geo.latest_start[q] - t).astype(np.float64),
         'late_kg': np.float64(2 * 1.0 * 1e3 * 0.25 * float(geo.capacity_mw.max())),   # geo_ppo_planner.late_kg_of
+        'cap_w': np.asarray(geo.cap_w, dtype=np.float64),             # site IT capacity (W): forecast-job sizes
     }
 
 
@@ -163,10 +164,11 @@ def site_features(geo, pol, snap, prof):
     return static, free, np.stack(ciq), slope, nq, qload
 
 
-def build_instance(pol, geo, k=None):
+def build_instance(pol, geo, k=None, W=None):
     """Instance dict at the current step (call before routing this step's arrivals). pol: a ForecastInputs +
-    IndexPolicy object reset on this episode (the forecast-only planners, B1, _ForecastLoop)."""
-    snap = snapshot(pol, geo)
+    IndexPolicy object reset on this episode (the forecast-only planners, B1, _ForecastLoop). W: snapshot window
+    (default window_len(geo); longer to evaluate forecast jobs too)."""
+    snap = snapshot(pol, geo, W)
     jobs = jobs_block(geo)
     J, N = jobs['size'].shape
     n_adm = int(np.ceil(max(jobs['ls'].max(initial=0) + jobs['dur'].max(initial=0), H_FEAT * STEPS_H))) + 2

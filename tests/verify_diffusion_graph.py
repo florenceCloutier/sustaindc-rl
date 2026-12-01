@@ -137,6 +137,20 @@ def main():
     check('split: no training start overlaps a test episode or uses its block days', not clash and len(keep) > 0,
           f'{len(keep)} starts')
 
+    # --- training fleets: n5 + v5eu + v4us + v5za cover every region; their split uses the ABSOLUTE test instants -------
+    from geo_scenarios import dcc_regions, site_configs
+    from diffusion.split import make_scenario_geo, reference_tests
+    regs = {c['location'].split(':')[1] for sc in ('n5', 'v5eu', 'v4us', 'v5za') for c in site_configs(sc, 2023)}
+    check('scenarios: n5 + v5eu + v4us + v5za cover all imported regions', regs == set(dcc_regions(2023)),
+          f'{len(regs)} regions')
+    ref = reference_tests()
+    geo_eu = make_scenario_geo('v5eu')
+    keep_eu, _ = train_starts(geo_eu)
+    clash = [s for s in keep_eu if any(utc0_of(geo_eu, *s) < e['utc0'] + span and e['utc0'] < utc0_of(geo_eu, *s) + span
+                                       for e in ref)]
+    check('split: v5eu (DE-LU clock) avoids the n5-clock test instants', not clash and len(keep_eu) > 0,
+          f'{len(keep_eu)} starts')
+
     # --- label extraction: decode(B1 shares) == B1's own routing on one epoch -------------------------------------
     if not args.fast:
         from geo_scaling import make_method

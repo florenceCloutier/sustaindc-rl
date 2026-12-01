@@ -19,20 +19,22 @@ import numpy as np
 from diffusion.graph import jobs_of, snap_of
 
 
-def site_cost(snap, i, size, dur, ls):
-    """(CO2 kg, late load-steps) of site i running its running jobs plus the queued jobs (size, dur, ls) EDF."""
+def site_cost(snap, i, size, dur, ls, rel=None):
+    """(CO2 kg, late load-steps) of site i running its running jobs plus the queued jobs (size, dur, ls) EDF; rel:
+    per job, the first step it may start (forecast jobs: their release), default 0."""
     W, cap = int(snap['W']), float(snap['cap'])
     occ = snap['run_occ'][i].copy()
     util = snap['run_util'][i].copy()
+    rel = np.zeros(len(size)) if rel is None else np.asarray(rel, float)
     order = np.argsort(ls, kind='stable')
-    size, dur, ls = size[order], dur[order], ls[order]
+    size, dur, ls, rel = size[order], dur[order], ls[order], rel[order]
     waiting = np.ones(len(size), dtype=bool)
     late = 0.0
     span = np.ceil(dur - 1e-9).astype(int)
     for tau in range(W):
         if not waiting.any():
             break
-        for k in np.flatnonzero(waiting):
+        for k in np.flatnonzero(waiting & (rel <= tau)):
             if occ[tau] + size[k] <= cap + 1e-12:
                 waiting[k] = False
                 occ[tau:tau + span[k]] += size[k]
@@ -40,6 +42,7 @@ def site_cost(snap, i, size, dur, ls):
                 util[steps] += size[k] * np.clip(tau + dur[k] - steps, 0.0, 1.0)
         late += float(size[waiting & (ls < tau)].sum())
     e = np.max(snap['sl'][i] * util[:, None] + snap['ic'][i], axis=1)           # kWh per step
+
     return float(np.sum(snap['ci'][i] * e)) / 1e3, late
 
 
@@ -98,6 +101,52 @@ def evaluate(inst, route, stage2='edf'):
         r = route == i
         c, l_ = site_fn(snap, i, np.r_[snap['q_size'][q], jobs['size'][r, i]], np.r_[snap['q_dur'][q], jobs['dur'][r]],
                           np.r_[snap['q_ls'][q], jobs['ls'][r]])
+        co2 += c
+        late += l_
+    return co2 + float(snap['late_kg']) * late, co2, late
+
+
+def forecast_jobs(bundles):
+    """ForecastBundles.bundles(...) (step_median_jobs: one forecast job per bundle) -> arrays power_w, dur, slack,
+    release (steps from now)."""
+    b = list(bundles.values())
+    if not b:
+        return {k: np.zeros(0) for k in ('power_w', 'dur', 'slack', 'release')}
+    return {k: np.concatenate([x[k] for x in b]).astype(float) for k in ('power_w', 'dur', 'slack', 'release')}
+
+
+def evaluate_fc(inst, route, fc, A_now):
+    """evaluate() with the forecast jobs of the coming hours added (stage 2 EDF, each not before its release). The
+    forecast jobs are routed by a fixed rule, the same for every routing of the instance: merit (lowest marginal CO2
+    now, A_now) among the sites where the job fits at its latest start on the admission profile left by the real
+    jobs (decode.py's test), in release order. So a routing that leaves room where future work is cheap gains."""
+    from diffusion.graph import admission_profile
+    snap, jobs = snap_of(inst), jobs_of(inst)
+    route = np.asarray(route, dtype=np.int64)
+    N, W, cap = int(inst['n_sites']), int(snap['W']), float(snap['cap'])
+    n = W + int(np.ceil(fc['release'].max(initial=0) + fc['slack'].max(initial=0) + fc['dur'].max(initial=0))) + 2
+    lat = admission_profile(snap, n)
+    for k in range(len(route)):                                   # the real jobs, at their latest start
+        last = int(max(np.floor(jobs['ls'][k] + 1e-9), 0))
+        span = int(np.ceil(jobs['dur'][k] - 1e-9))
+        lat[route[k], last:last + span] += jobs['size'][k, route[k]]
+    fsize = fc['power_w'][:, None] / snap['cap_w'][None, :]          # (F, N)
+    fls = fc['release'] + fc['slack']
+    froute = np.zeros(len(fls), dtype=np.int64)
+    pref = np.argsort(np.asarray(A_now, float), kind='stable')
+    for k in np.argsort(fc['release'], kind='stable'):
+        last, span = int(np.floor(fls[k] + 1e-9)), int(np.ceil(fc['dur'][k] - 1e-9))
+        fits = lat[:, last:last + span].max(axis=1, initial=0.0) + fsize[k] <= cap + 1e-12
+        i = int(next((s for s in pref if fits[s]), pref[0]))
+        froute[k] = i
+        lat[i, last:last + span] += fsize[k, i]
+    co2 = late = 0.0
+    for i in range(N):
+        q, r, f = snap['q_site'] == i, route == i, froute == i
+        c, l_ = site_cost(snap, i, np.r_[snap['q_size'][q], jobs['size'][r, i], fsize[f, i]],
+                          np.r_[snap['q_dur'][q], jobs['dur'][r], fc['dur'][f]],
+                          np.r_[snap['q_ls'][q], jobs['ls'][r], fls[f]],
+                          np.r_[np.zeros(q.sum() + r.sum()), fc['release'][f]])
         co2 += c
         late += l_
     return co2 + float(snap['late_kg']) * late, co2, late

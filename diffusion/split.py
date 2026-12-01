@@ -79,10 +79,22 @@ def _guard(geo):
     return ok
 
 
+_REF = {}
+
+
+def reference_tests(scenario='n5'):
+    """The test episodes in absolute time (utc0) and their block days, from a test scenario's clock (n5, n20, n50
+    and n500 share it: AU-NSW first). Training fleets with another first site must avoid THESE instants."""
+    if scenario not in _REF:
+        _REF[scenario] = test_episodes(make_scenario_geo(scenario))
+    return _REF[scenario]
+
+
 def train_starts(geo, tests=None, year=YEAR):
-    """Usable 1-day training starts (day, hour) on an hourly grid, and a dict of why the others were dropped."""
+    """Usable 1-day training starts (day, hour) on an hourly grid (geo's first-site clock), and a dict of why the
+    others were dropped. tests: default the reference test episodes (absolute utc0, reference_tests())."""
     from geo_protocol import fits, year_days
-    tests = tests if tests is not None else test_episodes(geo)
+    tests = tests if tests is not None else reference_tests()
     test_blocks = set().union(*[set(e['block_days']) for e in tests])
     span = geo.horizon                                     # steps of one episode (arrivals + drain)
     test_iv = [(e['utc0'], e['utc0'] + span) for e in tests]
@@ -117,12 +129,12 @@ def main():
     import datetime as dt
     for sc in args.scenarios:
         geo = make_scenario_geo(sc)
-        tests = test_episodes(geo)
+        tests = reference_tests()
         keep, drop = train_starts(geo, tests)
         n_days = len({d for d, _ in keep})
         midnight = sum(1 for d, h in keep if h == 0)
         date = lambda d: (dt.date(YEAR, 1, 1) + dt.timedelta(days=d)).isoformat()   # noqa: E731
-        print(f"{sc}: first site {geo.site_configs[0]['location']} | test episodes "
+        print(f"{sc}: first site {geo.site_configs[0]['location']} | test episodes (n5 clock) "
               + ', '.join(f"s{e['seed']} {date(e['day'])} {e['hour']:02d}:00 (block days {e['block_days']})"
                           for e in tests))
         print(f"  usable 1-day training starts: {len(keep)} hourly starts on {n_days} distinct days "

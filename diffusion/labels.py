@@ -5,7 +5,9 @@ records:
 
     the instance (graph.py, built before routing), B1's routing for each arriving job (its route(): largest planned
     share among admitted sites; reproduced by decode.decode with B1's shares as scores), its joint LP objective
-    (metadata, kg incl. the LP's lateness / overflow penalties and the 24 h fluid plan), how fractional its shares
+    (metadata, kg incl. the LP's lateness / overflow penalties and the 24 h fluid plan), b1_fallback (True when the
+    joint LP hit its time limit or failed: B1's route() then falls back to merit; such epochs are excluded from
+    training), how fractional its shares
     were, the merit routing at the same state, and both routings' evaluator costs (evaluator.py): the label cost for
     CADO's Label-Centered Reward is the evaluator cost of B1's routing.
 
@@ -111,9 +113,13 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
             build_s = time.time() - t0
             t0 = time.time()
             n_obj = len(pol.stats.get('joint_obj', []))
+            n_to = pol.stats.get('timeouts', 0)
             pol._replan(geo)
             replan_s = time.time() - t0
-            lp_obj = pol.stats['joint_obj'][-1] / 1e3 if len(pol.stats.get('joint_obj', [])) > n_obj else np.nan
+            solved = len(pol.stats.get('joint_obj', [])) > n_obj
+            lp_obj = pol.stats['joint_obj'][-1] / 1e3 if solved else np.nan
+            # B1 hit its solve limit (or failed): its route() silently falls back to merit -> flag, exclude from training
+            fallback = (not solved) or pol.stats.get('timeouts', 0) > n_to
             route = pol.route(geo)
             share = getattr(pol, 'share', {})
             S = np.stack([share[int(j)] if int(j) in share else np.full(geo.n_sites, np.nan) for j in arr])
@@ -130,7 +136,8 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
             mx = np.nanmax(np.where(has[:, None], S, np.nan), axis=1) if has.any() else np.zeros(0)
             mx = mx[has] if has.any() else mx
             rec = {**inst, 'b1_route': route.astype(np.int64), 'b1_share': np.nan_to_num(S).astype(np.float32),
-                   'merit_route': mer.astype(np.int64), 'lp_obj_kg': np.float64(lp_obj), 'replan_s': replan_s,
+                   'merit_route': mer.astype(np.int64), 'lp_obj_kg': np.float64(lp_obj),
+                   'b1_fallback': np.bool_(fallback), 'replan_s': replan_s,
                    'b1_cost': b1c[0], 'b1_co2': b1c[1], 'b1_late': b1c[2], 'merit_cost': mc[0], 'merit_co2': mc[1],
                    'merit_late': mc[2], 'frac_jobs': np.int64((mx < 0.99).sum()),
                    'share_max_min': np.float64(mx.min()) if len(mx) else np.float64(1.0),
@@ -158,6 +165,7 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     meta = {'scenario': scenario, 'seed': seed, 'episode_seed': a.seed, 'start': {'day': int(d), 'hour': int(h)}, 'label_method': LABEL_METHOD, 'k': k, 'epochs': len(recs), 'commit': commit,
             'seconds': time.time() - t_start, 'decode_mismatch_jobs': n_mismatch,
+            'fallback_epochs': int(sum(bool(r['b1_fallback']) for r in recs)),
             'episode_metrics': {kk: float(v) for kk, v in geo.episode_metrics().items()
                                 if isinstance(v, (int, float, np.floating, np.integer))}}
     json.dump(meta, open(base + '.json', 'w'), indent=1)
