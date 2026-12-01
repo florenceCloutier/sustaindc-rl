@@ -29,6 +29,9 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     mpc_region_fc_<fut>[_merit]  regional MPC (geo_mpc_regional.py): the forecast-only joint LP over REGIONS (sites of a
                                region pooled into one), each region's share split among its sites by capacity share
                                (_merit: by marginal CO2 inside the region); <fut> as for mpc_fc_ (class_med = option 1)
+    admm_fc_class_med[_rho<x>][_r<k>]  sharing ADMM (geo_admm.py): the same problem and site LPs as dual_fc_class_med,
+                               each site a QP (its LP + a proximal term on its shares, Clarabel), the coordinator only
+                               averages; rho0 = x (default 1), at most k rounds (default 200)
     sg_fc_class_med[_polyak|_dimin][_r<k>]  dual decomposition with subgradient price updates (geo_subgrad.py): the
                                same problem and site LPs as dual_fc_class_med, no master LP; adaptive per-bundle steps
                                (default), target-level Polyak or diminishing steps; at most k rounds (default 200)
@@ -128,6 +131,13 @@ def make_method(name, args):
         return 'policy', RegionalMPCPolicy(future_arrivals=fut, within='merit' if m.group(2) else 'share',
                                            time_limit=args.time_limit, arrival_model=args.arrival_model,
                                            workers=args.workers, **kw)
+    m = re.fullmatch(r'admm_fc_class_med(?:_rho([\d.]+))?(?:_r(\d+))?', name)
+    if m:   # ADMM on forecasts only (option 1's problem)
+        from geo_admm import ADMMPolicy
+        extra = {'max_rounds': int(m.group(2))} if m.group(2) else {}
+        if m.group(1):
+            extra['rho0'] = float(m.group(1))
+        return 'policy', ADMMPolicy(warm='last', time_limit=args.time_limit, workers=args.workers, **extra, **kw)
     m = re.fullmatch(r'sg_fc_class_med(?:_(polyak|dimin))?(?:_r(\d+))?', name)
     if m:   # subgradient dual decomposition on forecasts only (option 1's problem)
         from geo_subgrad import SubgradientDualPolicy
