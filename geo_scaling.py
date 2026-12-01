@@ -32,6 +32,9 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     admm_fc_class_med[_rho<x>][_r<k>]  sharing ADMM (geo_admm.py): the same problem and site LPs as dual_fc_class_med,
                                each site a QP (its LP + a proximal term on its shares, Clarabel), the coordinator only
                                averages; rho0 = x (default 1), at most k rounds (default 200)
+    sg_fc_class_med[_polyak|_dimin][_r<k>]  dual decomposition with subgradient price updates (geo_subgrad.py): the
+                               same problem and site LPs as dual_fc_class_med, no master LP; adaptive per-bundle steps
+                               (default), target-level Polyak or diminishing steps; at most k rounds (default 200)
     ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run); oracle CI,
                                EDF execution: not comparable with the forecast-only planners
     ppo_fc:<run_dir>           PPO as the router of the forecast-only planners (geo_ppo_planner.py, trained by
@@ -135,6 +138,12 @@ def make_method(name, args):
         if m.group(1):
             extra['rho0'] = float(m.group(1))
         return 'policy', ADMMPolicy(warm='last', time_limit=args.time_limit, workers=args.workers, **extra, **kw)
+    m = re.fullmatch(r'sg_fc_class_med(?:_(polyak|dimin))?(?:_r(\d+))?', name)
+    if m:   # subgradient dual decomposition on forecasts only (option 1's problem)
+        from geo_subgrad import SubgradientDualPolicy
+        extra = {'max_rounds': int(m.group(2))} if m.group(2) else {}
+        return 'policy', SubgradientDualPolicy(step={'polyak': 'polyak', 'dimin': 'diminishing'}.get(m.group(1), 'adaptive'),
+                                               warm='last', time_limit=args.time_limit, workers=args.workers, **extra, **kw)
     if name == 'dual_fc':
         from geo_dual_fc import DualForecastPolicy
         return 'policy', DualForecastPolicy(time_limit=args.time_limit, **fc, **kw)
