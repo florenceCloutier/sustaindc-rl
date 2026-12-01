@@ -17,13 +17,14 @@
 #   results_cluv/geo_july_day/v1/<group>/case_<size>_m6_u0.5_n0.0_s<seed>.json
 # Combine with the scaling runs:  python geo_scaling.py --combine <dir>
 #
-#   bash scripts/cluv/submit_july_day.sh             # submit (cluv submit first: mila, narval, nibi)
+#   bash scripts/cluv/submit_july_day.sh             # submit, round-robin over CLUSTERS (plain cluv submit <cluster>:
+#                                                    # returns at once; `cluv submit first` blocks until the job starts)
 #   DRY_RUN=1 bash scripts/cluv/submit_july_day.sh   # print the jobs only
-#   CLUSTER=mila, SIZES="n5 n20", GROUPS_="base bound_b15", SEEDS="1 2 3" to restrict
+#   CLUSTERS="mila", SIZES="n5 n20", GROUPS_="base bound_b15", SEEDS="1 2 3" to restrict
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=results_cluv/geo_july_day/v1
-CLUSTER=${CLUSTER:-first}
+CLUSTERS=(${CLUSTERS:-narval nibi mila})
 SIZES=${SIZES:-"n5 n20 n100 n500"}
 GROUPS_=${GROUPS_:-"base jmpc_greedy jmpc_merit index mpc dual bound_bc bound_b15"}
 SEEDS=${SEEDS:-"1 2 3"}
@@ -78,7 +79,7 @@ while read -r size group hours mem; do
     bound_b15)   methods=origin; extra=(--bounds battery@15) ;;
   esac
   for seed in $SEEDS; do
-    cmd=(cluv submit "$CLUSTER" --job-name="jd-$size-$group-s$seed" --time="$hours:00:00" --mem="${mem}G"
+    cmd=(cluv submit "${CLUSTERS[$((n % ${#CLUSTERS[@]}))]}" --job-name="jd-$size-$group-s$seed" --time="$hours:00:00" --mem="${mem}G"
          --cpus-per-task=1 -- python geo_scaling.py --scenario "$size" --year 2023 --month 6 --days 1 --util 0.5
          --seed "$seed" --methods "$methods" "${extra[@]}" --out_dir "$ROOT/$group")
     n=$((n + 1))

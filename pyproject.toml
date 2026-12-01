@@ -66,13 +66,14 @@ env = { UV_OFFLINE = "0" }
 # main-cpu caps a user at 8 CPUs and 64 GB in total
 sbatch_args = { partition = "long-cpu" }
 
+# DRAC: this account is in def-gberseth only (rrg-gberseth rejected on narval and nibi, Nov 2026).
 [tool.cluv.clusters.narval]
-sbatch_args = { account = "rrg-gberseth" }
+sbatch_args = { account = "def-gberseth" }
 
 [tool.cluv.clusters.fir]
-sbatch_args = { account = "rrg-gberseth" }
+sbatch_args = { account = "def-gberseth" }
 # fir's /home is slow and failed git clone with EINTR (Nov 2026).
 project_dir = "$SCRATCH/repos/sustaindc-rl"
 
 [tool.cluv.clusters.nibi]
-sbatch_args = { account = "rrg-gberseth" }
+sbatch_args = { account = "def-gberseth" }

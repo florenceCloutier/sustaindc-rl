@@ -30,5 +30,5 @@ export UV_PROJECT_ENVIRONMENT=$PROJECT/.venv
 export OMP_NUM_THREADS=${GEO_THREADS:-1} OPENBLAS_NUM_THREADS=${GEO_THREADS:-1} MKL_NUM_THREADS=${GEO_THREADS:-1}
 echo "[$(date)] ${SLURM_JOB_NAME:-job} (${SLURM_JOB_ID:-}) on $(hostname), ${SLURM_CPUS_PER_TASK:-1} cpus, commit ${GIT_COMMIT:0:7}: $*"
 cd "$WORK"
-srun uv run --frozen --no-sync "$@"
+uv run --frozen --no-sync "$@"   # one task: no srun (srun would chdir before $SLURM_TMPDIR exists for the step)
 echo "[$(date)] done"
