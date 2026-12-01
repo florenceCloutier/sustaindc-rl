@@ -29,7 +29,12 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     mpc_region_fc_<fut>[_merit]  regional MPC (geo_mpc_regional.py): the forecast-only joint LP over REGIONS (sites of a
                                region pooled into one), each region's share split among its sites by capacity share
                                (_merit: by marginal CO2 inside the region); <fut> as for mpc_fc_ (class_med = option 1)
-    ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run)
+    ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run); oracle CI,
+                               EDF execution: not comparable with the forecast-only planners
+    ppo_fc:<run_dir>           PPO as the router of the forecast-only planners (geo_ppo_planner.py, trained by
+                               train_geo_ppo_planner.py): their forecasts, admission and per-site LP execution
+    merit_fc                   the same loop with merit routing (lowest marginal CO2 now among admitted sites): the
+                               routing-only reference
 and, with --bound, the hindsight LP bound (geo_lp_oracle geo_time, battery + cooling envelope) for "captured":
     captured(m) = (origin - m) / (origin - bound)
 
@@ -133,6 +138,12 @@ def make_method(name, args):
         if m.group(2):
             extra['max_rounds'] = int(m.group(2))
         return 'policy', DualPolicy(time_limit=args.time_limit, **fc, **kw, **extra)
+    if name == 'merit_fc':
+        from geo_ppo_planner import ForecastMeritPolicy
+        return 'policy', ForecastMeritPolicy(workers=args.workers, **kw)
+    if name.startswith('ppo_fc:'):
+        from geo_ppo_planner import PPOPlannerPolicy
+        return 'policy', PPOPlannerPolicy.load(name[len('ppo_fc:'):], workers=args.workers, **kw)
     if name.startswith('ppo:'):
         from geo_rl_jobs import PPORouter
         return 'router', PPORouter.load(name[4:], sigma24=args.sigma24, rho=args.rho, fc_seed=args.seed)
