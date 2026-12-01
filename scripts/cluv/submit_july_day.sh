@@ -40,22 +40,22 @@ n5   bounds       2  8
 n20  base         1  4
 n20  jmpc_greedy  3  8
 n20  jmpc_merit   3  8
-n20  index        4  8
+n20  index        6  8
 n20  mpc          8  8
-n20  dual         4  8
+n20  dual         6  8
 n20  bounds       6  16
 n100 base         1  8
 n100 jmpc_greedy  8  16
 n100 jmpc_merit   8  16
-n100 index        8  16
+n100 index        16 16
 n100 mpc          36 32
-n100 dual         8  16
+n100 dual         16 16
 n100 bounds       12 48
 n500 base         2  32
 n500 jmpc_greedy  20 32
 n500 jmpc_merit   20 32
-n500 index        24 48
-n500 dual         24 48
+n500 index        60 48
+n500 dual         60 48
 n500 bounds       36 128
 "
 n=0
