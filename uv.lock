@@ -2,9 +2,16 @@ version = 1
 revision = 3
 requires-python = "==3.10.*"
 resolution-markers = [
-    "(platform_machine != 'aarch64' and sys_platform == 'linux') or (platform_python_implementation != 'CPython' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')",
-    "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or sys_platform == 'darwin'",
+    "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra != 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra != 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')",
+    "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra != 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra != 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')",
+    "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')",
+    "platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default'",
+    "extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default'",
 ]
+conflicts = [[
+    { package = "sustaindc-rl", extra = "cu118" },
+    { package = "sustaindc-rl", group = "cpu-default" },
+]]
 
 [[package]]
 name = "absl-py"
@@ -60,7 +67,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy' or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -153,6 +160,32 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c8/72/42a6570fc61b1f8913529728ad314c7cf5961540728dcad22c33fb2db6b6/cloudpickle-3.0.0.tar.gz", hash = "sha256:996d9a482c6fb4f33c1a35335cf8afd065d2a56e973270364840712d9131a882", size = 21231, upload-time = "2023-10-16T12:51:26.352Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/96/43/dae06432d0c4b1dc9e9149ad37b4ca8384cf6eb7700cd9215b177b914f0a/cloudpickle-3.0.0-py3-none-any.whl", hash = "sha256:246ee7d0c295602a036e86369c77fecda4ab17b506496730f2f576d9016fd9c7", size = 20088, upload-time = "2023-10-16T12:51:24.415Z" },
+]
+
+[[package]]
+name = "cmake"
+version = "4.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/78/d175998011a21c2b22d3f6954a3d629b50605f8e54417c128c2e8b13da23/cmake-4.5.1.tar.gz", hash = "sha256:a6183dc25bcdf2a686caf49e81a7ec2edc92ba408070f1549a3e927a6e8fb5c7", size = 13896200, upload-time = "2026-12-01T04:07:23.768Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/d5/aff5921cd3d6aaedac40498690de967c324445c031084f4f0f3bd7acfc77/cmake-4.5.1-py3-none-macosx_10_10_universal2.whl", hash = "sha256:0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853", size = 56761098, upload-time = "2026-12-01T04:06:15.531Z" },
+    { url = "https://files.pythonhosted.org/packages/63/6d/7c9298fa4b74dc9a05103deec32507a14c3435842a3f025b3178440069b3/cmake-4.5.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:6254189b778313382cc47450733602c4d9865e618a643a675277ac94f62fc300", size = 31248584, upload-time = "2026-12-01T04:06:20.462Z" },
+    { url = "https://files.pythonhosted.org/packages/31/e9/7ac6c8ac302cc88005b3abb2967c8f95c99787dacf8d0df713c217b0c3a2/cmake-4.5.1-py3-none-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:4e7666a44cd06527f104d6c6d2619cb96ba3d78771763d0f10301ccb95a2293e", size = 32492048, upload-time = "2026-12-01T04:06:24.212Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/a3/0d2241ab410df92f83cffb4f1b035607aa542dcfa7742999ef160b62cf2e/cmake-4.5.1-py3-none-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:63c1909b9b4e10e7452c4f245149d4071d2c82777a956e9f79a00f13c09e9986", size = 32302541, upload-time = "2026-12-01T04:06:27.54Z" },
+    { url = "https://files.pythonhosted.org/packages/41/47/f881a539cc2ee846575b4e0170ee718a392e40af7c606040028b263a8729/cmake-4.5.1-py3-none-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:bfff7ae4223c8f26c21de6339f094e82d7174f37d42a4e69ff9d5e6a2e86c929", size = 29997762, upload-time = "2026-12-01T04:06:31.26Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/ca/22ec0453672516eea31f2fc245505b7aef435e5b4b9d76a08b846fafc0c9/cmake-4.5.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08", size = 31224463, upload-time = "2026-12-01T04:06:34.892Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/ef/854fd9a243fa6199bccf6ec58b52609f4b386bb9b12778661bc21b57d495/cmake-4.5.1-py3-none-manylinux_2_31_armv7l.whl", hash = "sha256:35fca0d451c5891ace05fd5dcbf0ddf82192d3ab264fb27339601fb5de6552c6", size = 28306519, upload-time = "2026-12-01T04:06:38.183Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/13/2e77b2879368f8b36d4b30c5897be180e9a2772b7c34b6a0300e27febf06/cmake-4.5.1-py3-none-manylinux_2_31_riscv64.whl", hash = "sha256:bc7ce2d6518005ee22f4835c837514c16b4d37843c0d847a4d98c34b3cb0cff7", size = 28368891, upload-time = "2026-12-01T04:06:42.011Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/72/67202f8458c2905c8c3dd0a1b07fa42d350f35f96614b4ef0c2e199eeea5/cmake-4.5.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:01854c444de79634a0d7fc98d70fb6a06a9d42bee316efb09623fe35f2b9fa83", size = 40691822, upload-time = "2026-12-01T04:06:45.718Z" },
+    { url = "https://files.pythonhosted.org/packages/14/26/3cf3fa419e7fbfc8b78d7ed040a0af3f7a03caf05e2797cadb98494d74d0/cmake-4.5.1-py3-none-musllinux_1_2_armv7l.whl", hash = "sha256:2fc5127205ba74ca3d2dfac31e9ad55ea51a71654d665bba7f9bda9eb8f17c47", size = 37291531, upload-time = "2026-12-01T04:06:50.031Z" },
+    { url = "https://files.pythonhosted.org/packages/63/d2/23e816baba48e7cf7bf72548a397e070ce032980e1d9fa7346809ec19873/cmake-4.5.1-py3-none-musllinux_1_2_i686.whl", hash = "sha256:b2b5736eb13eb0fc4720cab400a31b03dfe23d2af3270acc3feffac200fa19c2", size = 43575832, upload-time = "2026-12-01T04:06:53.803Z" },
+    { url = "https://files.pythonhosted.org/packages/51/fc/b0833b44d7e28daa2b14b69ec6fa2e6a161338780dc6a331ff965bd6b2f3/cmake-4.5.1-py3-none-musllinux_1_2_ppc64le.whl", hash = "sha256:2d1518d3aac102c96d9c6f7f8fc694f8ce56b9e9820f4da6727a05327ccafc84", size = 42788611, upload-time = "2026-12-01T04:06:57.453Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/5c/64e2421386031cc2039c124a7f1bcdc364b46b7d428e417452959cbb4df3/cmake-4.5.1-py3-none-musllinux_1_2_riscv64.whl", hash = "sha256:575e8fe09baae445af1739971974dc8cb2aa0a9ead3f75422104ae613d4eafd2", size = 37464826, upload-time = "2026-12-01T04:07:00.96Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/1e/5c8811ed26efafcb2be65003f5f70c0c76df359c17f3eff5de4a1f38033b/cmake-4.5.1-py3-none-musllinux_1_2_s390x.whl", hash = "sha256:c5ea20d2ded16b386afa091342555d52227298a392ff7b5cdef3efefc803ed90", size = 39879629, upload-time = "2026-12-01T04:07:04.318Z" },
+    { url = "https://files.pythonhosted.org/packages/03/a3/cdd8e03fc0393e274607f082d542a1f9811be8b880cab4e3df9313e78e55/cmake-4.5.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:fd34cff601237196e9354adec94db05db73cecb4a0edd6d0574b58361e3b75c5", size = 40713736, upload-time = "2026-12-01T04:07:09.78Z" },
+    { url = "https://files.pythonhosted.org/packages/52/33/d402a2da37716c5beaffe4ef3d82abc8019835596bb553e18b14e4396c09/cmake-4.5.1-py3-none-win32.whl", hash = "sha256:5eedbef10836b92d982eaee0722211a7044780224c98069adda0c9dc136a86fc", size = 40457282, upload-time = "2026-12-01T04:07:13.251Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/a1/d8c4cfbf1a484915cdc4019597754e69d2a7a7d0d2397a9f1543f279decc/cmake-4.5.1-py3-none-win_amd64.whl", hash = "sha256:0ed06e4d5cee956328663a33ad6b76f0ec36a8df611dba8b212c282776263fdb", size = 43911938, upload-time = "2026-12-01T04:07:17.264Z" },
+    { url = "https://files.pythonhosted.org/packages/10/47/c088aa47a4c1e2521328b1db1a2c66746f7fbe923335459b4feab6e50e8c/cmake-4.5.1-py3-none-win_arm64.whl", hash = "sha256:55ab6f654bf2c1f2606ff63c4d8bb2a9dfd1e8a02e584beef3dfb5378b5e1d48", size = 41614383, upload-time = "2026-12-01T04:07:20.626Z" },
 ]
 
 [[package]]
@@ -392,6 +425,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/12/f4beaaceb740b96c363a8fa6f34dbdf37a58d9e5f15416427d7bf89c552a/kiwisolver-1.5.1-pp310-pypy310_pp73-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:e4e49f7e1a4e7191bdf9dc67a974db714501b1fc52c24324103d06a86abd5c08", size = 79885, upload-time = "2026-08-28T10:28:16.345Z" },
     { url = "https://files.pythonhosted.org/packages/02/24/18d8a755acdae79c37ca2f1a925795aab67b9456c30c8569c377ea3abc77/kiwisolver-1.5.1-pp310-pypy310_pp73-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f0a887b6565bbfe80efde2b7f6e8890d7d9bbdb11bdb17028a3690c32fe0621f", size = 77582, upload-time = "2026-08-28T10:28:17.719Z" },
     { url = "https://files.pythonhosted.org/packages/df/a9/b86dde4f553ef74db0f9c32398614e24b2e8ec1d29a6ca04ae080d7dd29b/kiwisolver-1.5.1-pp310-pypy310_pp73-win_amd64.whl", hash = "sha256:1983f0974a750a6f6556f368ba11105d1d8369c735b944747c9f12ae5aea7aae", size = 98321, upload-time = "2026-08-28T10:28:19.087Z" },
+]
+
+[[package]]
+name = "lit"
+version = "23.1.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/5c/b4615f7a73e941b991ed36be2173548ad1b5df16f64efa40bc7b6c046010/lit-23.1.7.tar.gz", hash = "sha256:05a631e3b5adb1a382847316d5b8ace013913cb07d7d9df6fc216e3ad126ea36", size = 199759, upload-time = "2026-12-01T18:54:00.2Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/7e/600f33fcfb75dc90d8e4b99395a4c511378eaf4e297dbd89b18183a2b06f/lit-23.1.7-py3-none-any.whl", hash = "sha256:c04532bc36aef6d7ddc84fa92880dd281300c81994aac23515ce93fdaa850ff8", size = 111218, upload-time = "2026-12-01T18:53:59.056Z" },
 ]
 
 [[package]]
@@ -796,8 +838,23 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scipy" },
     { name = "sympy" },
-    { name = "torch", version = "2.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or sys_platform == 'darwin'" },
-    { name = "torch", version = "2.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (platform_python_implementation != 'CPython' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
+    { name = "torch", version = "2.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0", source = { registry = "https://download.pytorch.org/whl/cu118" }, marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0+cu118", source = { registry = "https://download.pytorch.org/whl/cu118" }, marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+]
+
+[package.optional-dependencies]
+cu118 = [
+    { name = "torch", version = "2.0.0", source = { registry = "https://download.pytorch.org/whl/cu118" }, marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0+cu118", source = { registry = "https://download.pytorch.org/whl/cu118" }, marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+]
+
+[package.dev-dependencies]
+cpu-default = [
+    { name = "torch", version = "2.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
 ]
 
 [package.metadata]
@@ -823,8 +880,13 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.1" },
     { name = "scipy", specifier = "==1.13.0" },
     { name = "sympy", specifier = "==1.12" },
-    { name = "torch", specifier = "==2.0.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = "==2.0.0" },
+    { name = "torch", marker = "extra == 'cu118'", specifier = "==2.0.0", index = "https://download.pytorch.org/whl/cu118", conflict = { package = "sustaindc-rl", extra = "cu118" } },
 ]
+provides-extras = ["cu118"]
+
+[package.metadata.requires-dev]
+cpu-default = [{ name = "torch", specifier = "==2.0.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "sustaindc-rl", group = "cpu-default" } }]
 
 [[package]]
 name = "sympy"
@@ -846,11 +908,11 @@ resolution-markers = [
     "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "sympy" },
-    { name = "typing-extensions" },
+    { name = "filelock", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "jinja2", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "networkx", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "sympy", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "typing-extensions", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/torch-2.0.0-1-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:c9090bda7d2eeeecd74f51b721420dbeb44f838d4536cc1b284e879417e3064a", upload-time = "2023-10-06T21:39:01Z" },
@@ -861,21 +923,94 @@ wheels = [
 
 [[package]]
 name = "torch"
+version = "2.0.0"
+source = { registry = "https://download.pytorch.org/whl/cu118" }
+resolution-markers = [
+    "platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'",
+]
+dependencies = [
+    { name = "filelock", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "jinja2", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "networkx", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "sympy", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "typing-extensions", marker = "(platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+]
+wheels = [
+    { url = "https://download-r2.pytorch.org/whl/torch-2.0.0-1-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:c9090bda7d2eeeecd74f51b721420dbeb44f838d4536cc1b284e879417e3064a", upload-time = "2023-10-06T21:39:01Z" },
+    { url = "https://download-r2.pytorch.org/whl/torch-2.0.0-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:9f01fe1f6263f31bd04e1757946fd63ad531ae37f28bb2dbf66f5c826ee089f4", upload-time = "2023-10-06T21:39:15Z" },
+]
+
+[[package]]
+name = "torch"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "filelock", marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "jinja2", marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "networkx", marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "sympy", marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "typing-extensions", marker = "(extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (extra != 'extra-12-sustaindc-rl-cu118' and extra != 'group-12-sustaindc-rl-cpu-default')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9f/cd/670e5e178db87065ee60f60fb35b040abbb819a1f686a91d9ff799fc5048/torch-2.0.0-1-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:c9090bda7d2eeeecd74f51b721420dbeb44f838d4536cc1b284e879417e3064a", size = 74256435, upload-time = "2023-03-17T22:43:08.937Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/b1/f562cb533751c272d23f605858cd17d6a6c50fa8cd3c1f99539e2acd359f/torch-2.0.0-cp310-cp310-manylinux1_x86_64.whl", hash = "sha256:7a9319a67294ef02459a19738bbfa8727bb5307b822dadd708bc2ccf6c901aca", size = 619894634, upload-time = "2023-03-15T16:02:39.246Z" },
+    { url = "https://files.pythonhosted.org/packages/47/1f/0213a42f0e290b3057601bd6f03f54712b1c39bdd014fb4d594455503dfa/torch-2.0.0-cp310-cp310-manylinux2014_aarch64.whl", hash = "sha256:9f01fe1f6263f31bd04e1757946fd63ad531ae37f28bb2dbf66f5c826ee089f4", size = 63204166, upload-time = "2023-03-15T16:06:21.545Z" },
+    { url = "https://files.pythonhosted.org/packages/87/e2/62dbdfc85d3b8f771bc4b1a979ee6a157dbaa8928981dabbf45afc6d13dc/torch-2.0.0-cp310-cp310-win_amd64.whl", hash = "sha256:527f4ae68df7b8301ee6b1158ca56350282ea633686537b30dbb5d7b4a52622a", size = 172307267, upload-time = "2023-03-15T16:05:28.27Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/20/8200a1c143aca65c72f820a5e7ba4cb3121ad655ad96c5e88395ba381f1f/torch-2.0.0-cp310-none-macosx_10_9_x86_64.whl", hash = "sha256:ce9b5a49bd513dff7950a5a07d6e26594dd51989cee05ba388b03e8e366fd5d5", size = 139828552, upload-time = "2023-03-15T16:05:52.245Z" },
+    { url = "https://files.pythonhosted.org/packages/59/5c/b032a68257189c0b9398bfd7542efa50b3f9a2d08b537167f4c02a69a4b6/torch-2.0.0-cp310-none-macosx_11_0_arm64.whl", hash = "sha256:53e1c33c6896583cdb9a583693e22e99266444c4a43392dddc562640d39e542b", size = 55832064, upload-time = "2023-03-15T16:06:33.788Z" },
+]
+
+[[package]]
+name = "torch"
 version = "2.0.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "(platform_machine != 'aarch64' and sys_platform == 'linux') or (platform_python_implementation != 'CPython' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')",
 ]
 dependencies = [
-    { name = "filelock" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "sympy" },
-    { name = "typing-extensions" },
+    { name = "filelock", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "jinja2", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "networkx", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "sympy", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "typing-extensions", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'darwin' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl", hash = "sha256:7c9e668462cd0813fc4baaeaa137efce2516e73cf381120846edf45d4ec21174", upload-time = "2023-10-06T00:25:26Z" },
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-win_amd64.whl", hash = "sha256:82e5b6fbff93c7381325ba5cc2362849adbea2edd24fca013ee172eb288d6ca5", upload-time = "2023-10-06T00:25:35Z" },
+]
+
+[[package]]
+name = "torch"
+version = "2.0.0+cu118"
+source = { registry = "https://download.pytorch.org/whl/cu118" }
+resolution-markers = [
+    "platform_machine != 'aarch64' or platform_python_implementation != 'CPython' or sys_platform != 'linux'",
+]
+dependencies = [
+    { name = "filelock", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "jinja2", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "networkx", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "sympy", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "triton", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_machine != 'x86_64' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "typing-extensions", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+]
+wheels = [
+    { url = "https://download-r2.pytorch.org/whl/cu118/torch-2.0.0%2Bcu118-cp310-cp310-linux_x86_64.whl", hash = "sha256:4b690e2b77f21073500c65d8bb9ea9656b8cb4e969f357370bbc992a3b074764", upload-time = "2023-10-06T20:42:17Z" },
+    { url = "https://download-r2.pytorch.org/whl/cu118/torch-2.0.0%2Bcu118-cp310-cp310-win_amd64.whl", hash = "sha256:5ee2b7c19265b9c869525c378fcdf350510b8f3fc08af26da1a2587a34cea8f5", upload-time = "2023-10-06T20:44:01Z" },
+]
+
+[[package]]
+name = "triton"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cmake", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "filelock", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "lit", marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+    { name = "torch", version = "2.0.0+cu118", source = { registry = "https://download.pytorch.org/whl/cu118" }, marker = "(platform_machine != 'aarch64' and extra == 'extra-12-sustaindc-rl-cu118') or (platform_python_implementation != 'CPython' and extra == 'extra-12-sustaindc-rl-cu118') or (sys_platform != 'linux' and extra == 'extra-12-sustaindc-rl-cu118') or (extra == 'extra-12-sustaindc-rl-cu118' and extra == 'group-12-sustaindc-rl-cpu-default')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ca/31/ff6be541195daf77aa5c72303b2354661a69e717967d44d91eb4f3fdce32/triton-2.0.0-1-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:38806ee9663f4b0f7cd64790e96c579374089e58f49aac4a6608121aa55e2505", size = 63268585, upload-time = "2023-03-20T17:32:17.169Z" },
 ]
 
 [[package]]

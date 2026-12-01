@@ -27,6 +27,9 @@ done
 mkdir -p "$RESULTS"
 ln -sfn "$RESULTS" "$WORK/results_cluv"
 export UV_PROJECT_ENVIRONMENT=$PROJECT/.venv
+if [ -n "${CUDA_VISIBLE_DEVICES:-}" ] && [ -d "$PROJECT/.venv-cu118" ]; then   # GPU job: the opt-in CUDA build
+  export UV_PROJECT_ENVIRONMENT=$PROJECT/.venv-cu118                         # (scripts/cluv/gpu_env.sh)
+fi
 export OMP_NUM_THREADS=${GEO_THREADS:-1} OPENBLAS_NUM_THREADS=${GEO_THREADS:-1} MKL_NUM_THREADS=${GEO_THREADS:-1}
 echo "[$(date)] ${SLURM_JOB_NAME:-job} (${SLURM_JOB_ID:-}) on $(hostname), ${SLURM_CPUS_PER_TASK:-1} cpus, commit ${GIT_COMMIT:0:7}: $*"
 cd "$WORK"

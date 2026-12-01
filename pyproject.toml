@@ -30,11 +30,29 @@ dependencies = [
     "torch==2.0.0",
 ]
 
+[project.optional-dependencies]
+cu118 = ["torch==2.0.0"]
+
+[dependency-groups]
+cpu-default = ["torch==2.0.0"]
+
 [tool.uv]
 package = false
+default-groups = ["cpu-default"]
+# torch: CPU build by default (default group cpu-default); opt-in GPU build in its own environment:
+#   UV_PROJECT_ENVIRONMENT=.venv-cu118 uv sync --frozen --extra cu118 --no-default-groups   (scripts/cluv/gpu_env.sh)
+conflicts = [[{ extra = "cu118" }, { group = "cpu-default" }]]
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = [
+    { index = "pytorch-cu118", extra = "cu118" },
+    { index = "pytorch-cpu", group = "cpu-default" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu118"
+url = "https://download.pytorch.org/whl/cu118"
+explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
