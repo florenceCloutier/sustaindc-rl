@@ -93,7 +93,8 @@ def main():
     from forecast.arrival_bundles import ForecastBundles
     from geo_jobs import GeoJobsDC
     from geo_ppo_planner import PPOPlannerPolicy, job_dim, late_kg_of, obs_dim, precompute_lines
-    from geo_rl_jobs import RouterNet, ppo_update
+    from geo_ppo_planner import ppo_update
+    from geo_rl_jobs import RouterNet
     from geo_scenarios import site_configs
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--scenario', default='n5')
@@ -107,6 +108,7 @@ def main():
     p.add_argument('--hidden', type=int, default=256)
     p.add_argument('--lr', type=float, default=3e-4)
     p.add_argument('--ent_coef', type=float, default=0.01)
+    p.add_argument('--max_jobs', type=int, default=400000, help='routed jobs per PPO update (uniform subset; 0: all)')
     p.add_argument('--iters', type=int, default=300)
     p.add_argument('--episodes', type=int, default=4, help='episodes per PPO update')
     p.add_argument('--eval_every', type=int, default=10)
@@ -182,7 +184,7 @@ def main():
         batch = [{k: (torch.from_numpy(v) if isinstance(v, np.ndarray) and k not in ('rew', 'val') else v)
                   for k, v in ep.items()} for ep in run_episodes(jobs, args.envs)]
         t_collect = time.time() - t0
-        info = ppo_update(net, opt, batch, ent_coef=args.ent_coef)
+        info = ppo_update(net, opt, batch, ent_coef=args.ent_coef, max_jobs=args.max_jobs or None)
         row = {'iter': it, 'wall_s': time.time() - t_start, 'collect_s': t_collect,
                'update_s': time.time() - t0 - t_collect,
                'train_co2_kg': float(np.mean([b['co2_kg'] for b in batch])),

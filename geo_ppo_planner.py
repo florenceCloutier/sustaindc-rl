@@ -313,6 +313,63 @@ class PPOPlannerPolicy(_ForecastLoop):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+def ppo_update(net, opt, batch, clip=0.2, epochs=4, minibatch=8192, vf_coef=0.5, ent_coef=0.01, gamma=0.99,
+               lam=0.95, rew_scale=1e-2, max_jobs=None):
+    """geo_rl_jobs.ppo_update (per-job clipped surrogate with the step's GAE advantage) computing, per minibatch,
+    the context and the value only for the steps its jobs come from (geo_rl_jobs' version evaluates them on every
+    step of the batch at every minibatch). max_jobs: train on a uniform subset of that many routed jobs, which bounds
+    the update's cost when one update gathers dozens of 50-500-site episodes (hundreds of thousands of jobs each)."""
+    import torch
+    import torch.nn as nn
+    globs, rets, advs, jobs, masks, acts, logps, steps = [], [], [], [], [], [], [], []
+    off = 0
+    for ep in batch:
+        r, v = np.asarray(ep['rew']) * rew_scale, np.asarray(ep['val'])
+        adv = np.zeros_like(r)
+        last = 0.0
+        for k in reversed(range(len(r))):
+            nv = v[k + 1] if k + 1 < len(r) else 0.0
+            last = r[k] + gamma * nv - v[k] + gamma * lam * last
+            adv[k] = last
+        globs.append(ep['glob'])
+        rets.append(torch.from_numpy(adv + v).float())
+        advs.append(torch.from_numpy(adv).float())
+        jobs.append(ep['jobs'])
+        masks.append(ep['mask'])
+        acts.append(ep['act'])
+        logps.append(ep['logp'])
+        steps.append(ep['step'] + off)
+        off += len(r)
+    glob, ret, adv = torch.cat(globs), torch.cat(rets), torch.cat(advs)
+    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    jobs, mask, act, logp_old, step = torch.cat(jobs), torch.cat(masks), torch.cat(acts), torch.cat(logps), torch.cat(steps)
+    if max_jobs and len(act) > max_jobs:     # a uniform subset of the routed jobs (every step's advantage is kept)
+        keep = torch.randperm(len(act))[:int(max_jobs)]
+        jobs, mask, act, logp_old, step = jobs[keep], mask[keep], act[keep], logp_old[keep], step[keep]
+    n = len(act)
+    info = {'jobs_in_update': int(n)}
+    for _ in range(epochs):
+        perm = torch.randperm(n)
+        for k in range(0, max(n, 1), minibatch):
+            idx = perm[k:k + minibatch]
+            uniq, inv = torch.unique(step[idx], return_inverse=True)
+            c = net.ctx(glob[uniq])[inv]
+            lg = net.head(torch.cat([c, net.job(jobs[idx])], dim=1)).masked_fill(~mask[idx], -1e9)
+            dist = torch.distributions.Categorical(logits=lg)
+            ratio = torch.exp(dist.log_prob(act[idx]) - logp_old[idx])
+            a = adv[step[idx]]
+            pg = -torch.min(ratio * a, torch.clamp(ratio, 1 - clip, 1 + clip) * a).mean()
+            vl = ((net.value(glob[uniq]).squeeze(1) - ret[uniq]) ** 2).mean()
+            ent = dist.entropy().mean()
+            loss = pg + vf_coef * vl - ent_coef * ent
+            opt.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(net.parameters(), 0.5)
+            opt.step()
+            info.update({'pg': float(pg), 'vf': float(vl), 'entropy': float(ent)})
+    return info
+
+
 def late_kg_of(geo):
     """geo_rl_jobs.JobRoutingEnv's lateness weight: lateness never pays."""
     return 2 * 1.0 * 1e3 * 0.25 * float(geo.capacity_mw.max())
