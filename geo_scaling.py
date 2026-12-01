@@ -26,7 +26,18 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     dual_screen                dual + screening (sufficiency/dual_screen.py): refined forecasts only for the sites
                                whose answer to the prices changes within their forecast box
     dual_full                  dual with refined forecasts at every site (full information)
-    ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run)
+    mpc_region_fc_<fut>[_merit]  regional MPC (geo_mpc_regional.py): the forecast-only joint LP over REGIONS (sites of a
+                               region pooled into one), each region's share split among its sites by capacity share
+                               (_merit: by marginal CO2 inside the region); <fut> as for mpc_fc_ (class_med = option 1)
+    admm_fc_class_med[_rho<x>][_r<k>]  sharing ADMM (geo_admm.py): the same problem and site LPs as dual_fc_class_med,
+                               each site a QP (its LP + a proximal term on its shares, Clarabel), the coordinator only
+                               averages; rho0 = x (default 1), at most k rounds (default 200)
+    ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run); oracle CI,
+                               EDF execution: not comparable with the forecast-only planners
+    ppo_fc:<run_dir>           PPO as the router of the forecast-only planners (geo_ppo_planner.py, trained by
+                               train_geo_ppo_planner.py): their forecasts, admission and per-site LP execution
+    merit_fc                   the same loop with merit routing (lowest marginal CO2 now among admitted sites): the
+                               routing-only reference
 and, with --bound, the hindsight LP bound (geo_lp_oracle geo_time, battery + cooling envelope) for "captured":
     captured(m) = (origin - m) / (origin - bound)
 
@@ -110,6 +121,20 @@ def make_method(name, args):
         fut = {'med': 'median', 'step_med': 'step_median'}.get(m.group(1), m.group(1))
         return 'policy', ForecastMPCPolicy(future_arrivals=fut, per_job=bool(m.group(2)), time_limit=args.time_limit,
                                            arrival_model=args.arrival_model, workers=args.workers, **kw)
+    m = re.fullmatch(r'mpc_region_fc_(class_med|step_med|med|q\d+)(_merit)?', name)
+    if m:   # regional MPC: joint LP over regions, per-site execution
+        from geo_mpc_regional import RegionalMPCPolicy
+        fut = {'med': 'median', 'step_med': 'step_median', 'class_med': 'step_median_class'}.get(m.group(1), m.group(1))
+        return 'policy', RegionalMPCPolicy(future_arrivals=fut, within='merit' if m.group(2) else 'share',
+                                           time_limit=args.time_limit, arrival_model=args.arrival_model,
+                                           workers=args.workers, **kw)
+    m = re.fullmatch(r'admm_fc_class_med(?:_rho([\d.]+))?(?:_r(\d+))?', name)
+    if m:   # ADMM on forecasts only (option 1's problem)
+        from geo_admm import ADMMPolicy
+        extra = {'max_rounds': int(m.group(2))} if m.group(2) else {}
+        if m.group(1):
+            extra['rho0'] = float(m.group(1))
+        return 'policy', ADMMPolicy(warm='last', time_limit=args.time_limit, workers=args.workers, **extra, **kw)
     if name == 'dual_fc':
         from geo_dual_fc import DualForecastPolicy
         return 'policy', DualForecastPolicy(time_limit=args.time_limit, **fc, **kw)
@@ -123,6 +148,12 @@ def make_method(name, args):
         if m.group(2):
             extra['max_rounds'] = int(m.group(2))
         return 'policy', DualPolicy(time_limit=args.time_limit, **fc, **kw, **extra)
+    if name == 'merit_fc':
+        from geo_ppo_planner import ForecastMeritPolicy
+        return 'policy', ForecastMeritPolicy(workers=args.workers, **kw)
+    if name.startswith('ppo_fc:'):
+        from geo_ppo_planner import PPOPlannerPolicy
+        return 'policy', PPOPlannerPolicy.load(name[len('ppo_fc:'):], workers=args.workers, **kw)
     if name.startswith('ppo:'):
         from geo_rl_jobs import PPORouter
         return 'router', PPORouter.load(name[4:], sigma24=args.sigma24, rho=args.rho, fc_seed=args.seed)
