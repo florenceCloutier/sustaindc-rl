@@ -225,6 +225,7 @@ class ForecastMPCPolicy(ForecastInputs, JointMPCPolicy):
         if res.status != 0:
             self.stats['timeouts'] += 1
             return
+        self.stats.setdefault('joint_obj', []).append(float(res.fun))     # recorded only (diffusion/labels.py)
         phi = res.x[iphi]
         for k, b in enumerate(bids):
             if isinstance(b, tuple):                      # a real job: its planned share at every site
