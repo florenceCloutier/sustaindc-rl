@@ -1,0 +1,60 @@
+"""Scores / heatmap -> routing, offline from an instance (graph.py), with the forecast-only planners' admission test.
+
+The same rule as geo_ppo_planner.PPOPlannerPolicy.route (and so ForecastMeritPolicy, and B1's per-job route with
+admission='latest'): jobs in order of latest start (stable in arrival order); rigid jobs go to their origin; every
+other job goes to its highest-scoring site among those where it fits at its latest start with every job already
+queued or routed this epoch also at its latest start; a job admitted nowhere goes to the site whose latest-start
+schedule overflows least. The routed job is added to that site's profile before the next job is placed.
+Deterministic given the scores (ties: lowest site index, as np.argmax).
+
+    route = decode(inst, scores)        # scores (J, N): higher = better; -inf = not a candidate edge
+    scores_from_heatmap(inst, p)        # p (E,) edge probabilities -> (J, N), non-edges -inf
+    merit_scores(inst)                  # the merit rule's scores (lowest marginal CO2 now)
+"""
+import numpy as np
+
+from diffusion.graph import admission_profile, jobs_of, snap_of
+
+
+def scores_from_heatmap(inst, p):
+    J, N = inst['job_size'].shape
+    s = np.full((J, N), -np.inf)
+    jj, ii = inst['edge_index']
+    s[jj, ii] = np.asarray(p, dtype=float)
+    return s
+
+
+def decode(inst, scores, return_fallbacks=False):
+    jobs, snap = jobs_of(inst), snap_of(inst)
+    J, N = jobs['size'].shape
+    out = np.full(J, -1, dtype=np.int64)
+    fallbacks = 0
+    if J == 0:
+        return (out, 0) if return_fallbacks else out
+    n = int(np.ceil(jobs['ls'].max() + jobs['dur'].max())) + 2
+    lat = admission_profile(snap, n)
+    cap = float(snap['cap'])
+    sites = np.arange(N)
+    for k in np.argsort(jobs['ls'], kind='stable'):
+        last = int(max(np.floor(jobs['ls'][k] + 1e-9), 0))
+        span = int(np.ceil(jobs['dur'][k] - 1e-9))
+        if jobs['rigid'][k]:
+            i = int(jobs['origin'][k])
+        else:
+            fits = lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites] <= cap + 1e-12
+            s = np.where(fits, scores[k], -np.inf)
+            if np.isfinite(s).any():
+                i = int(np.argmax(s))
+            else:
+                fallbacks += 1
+                i = int(np.argmin(lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites]))
+        lat[i, last:last + span] += jobs['size'][k, i]
+        out[k] = i
+    return (out, fallbacks) if return_fallbacks else out
+
+
+def merit_scores(inst, A_now):
+    """Merit: every job prefers the site with the lowest marginal CO2 now (A_now = IndexPolicy.A[:, t], g per unit
+    load per step at the current measured CI and weather)."""
+    J = inst['job_size'].shape[0]
+    return np.repeat(-np.asarray(A_now, float)[None, :], J, axis=0)
