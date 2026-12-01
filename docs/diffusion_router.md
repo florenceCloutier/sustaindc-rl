@@ -1,0 +1,89 @@
+# Diffusion router (Fast T2T + CADO) for GeoJobsDC
+
+A learned stage-1 router for `GeoJobsDC(routing='site_queue')`: at every 15-min epoch it routes the arriving jobs to
+site queues; stage 2 (each site's own LP: start times, battery, cooling) is the forecast-only planners' execution,
+unchanged. Everything is opt-in (`diffusion/`, new scenario names, new flags); no existing method changes behavior.
+
+## Protocol
+
+* **Test set**: the July-day episodes of the scaling runs (`geo_scaling.py --year 2023 --month 6 --days 1 --util 0.5
+  --seed 1|2|3`; random start drawn by the first site's `draw_start()` under the seeded `np.random`). In the AU-NSW
+  clock shared by n5, n20, n50, n500: seed 1 2023-06-26 18:00, seed 2 2023-07-07 01:00, seed 3 2023-06-27 18:00.
+  Their arrivals come from job-trace block days 29, 30, 39, 40. All three are guard-free for the arrival forecaster.
+* **Training**: 1-day episodes on an hourly grid that fit the year and the forecasters' history, do not overlap a
+  test episode in absolute time, use none of the test block days (same job pattern), and are guard-free
+  (`diffusion/split.py`): 4,344 hourly starts on 196-209 days per training fleet.
+* **Forecasts only**: CI forecaster (median, q0.1, q0.9; current step measured), yesterday's weather (energy lines),
+  the arrival forecaster (`step_median_jobs`). Never the true future, in labels or at test time.
+* **Caveat**: the Alibaba trace repeats a 49-day block, so job patterns of test days also occur on training days at
+  other block positions' neighbours; the exact test block days are excluded.
+
+## Instances (`diffusion/graph.py`)
+
+Bipartite graph per epoch: this step's arrivals x sites. Edges: rigid jobs only to their origin; others to the
+sites that pass the planners' admission test at the epoch start (fits at its latest start with the queue at latest
+starts); a job admitted nowhere keeps every site. Optional top-k pruning by estimated marginal CO2. Features: job (6),
+site (71: static, queue, 12 h of free capacity / CI q0.1, q0.5, q0.9 / energy-line slope), edge (6: size, is origin,
+admitted, marginal CO2 now / at best start / difference). Each instance stores a self-contained snapshot (running
+load, queue, CI forecast and energy lines over the window) so it can be decoded and costed offline.
+
+Sizes (arrivals per epoch, training days): n5 mean 229 (p99 1,459), n20 1,084, n50 2,883, n500 ~29k (extrapolated);
+edges without pruning n5 1.1k, n50 144k, n500 ~14M (top-k pruning needed at n50 / n500).
+
+## Decoder (`diffusion/decode.py`)
+
+Jobs in latest-start order; rigid to origin; otherwise the highest-scoring admitted site; admitted nowhere -> the site
+that overflows least. The same rule as `merit_fc` / `ppo_fc` / B1's per-job route: with merit scores it reproduces
+`ForecastMeritPolicy.route`, with B1's shares B1's route (tests). Deterministic given the scores.
+
+## Labels (`diffusion/labels.py`)
+
+B1 forecast-only per-job (`mpc_fc_step_med_nobundle`) drives the training episodes; per epoch: the instance, B1's
+routing, its joint-LP objective (metadata), fractionality, merit's routing, evaluator costs, and `b1_fallback` (B1
+hit its 900 s limit and fell back to merit: excluded from training). Training fleets: n5 (AU-NSW, AU-VIC, BR-SP,
+CA-ON, CL-SIC) + opt-in `v5eu`, `v4us`, `v5za` (the other 10 regions, n5-style variants, 5 MW each), so all 15
+regions appear in training. dcc15 dropped: B1 per-job times out on every epoch at 15 sites.
+
+Pilot (n5, 6 episodes, 330 instances): B1 27 s per epoch (median 14, max 215); 1.1% of jobs have split shares; 0
+fallbacks; B1 and merit differ on 55% of jobs; ~230 CPU-h for 30k instances.
+
+## Evaluator (`diffusion/evaluator.py`) and the label-quality check
+
+CO2 over the window + lateness (`late_kg` per late load-step, as the PPO env). Stage 2 approximations: `edf` (start
+when a job fits, battery idle, envelope setpoint), `greedy` (each job at its cheapest feasible start in its slack),
+`evaluate_fc` (EDF with the forecast job nodes routed by merit). Under `edf`, B1 was cheaper than merit on only 40% of
+pilot instances.
+
+Replay check (`diffusion/replay.py`): real simulator, deep copies at sampled epochs, B1 vs merit routing for the
+epoch, then merit or B1 continuation with the real stage 2. Results: see the report section below.
+
+## Model and training (`diffusion/model.py`, `diffusion/fast_t2t.py`, `diffusion/train.py`)
+
+Reimplemented in plain PyTorch (no PyG) from DIFUSCO (Edward-Sun/DIFUSCO, MIT), T2T (Thinklab-SJTU/T2TCO, MIT) and
+Fast T2T (Thinklab-SJTU/Fast-T2T, MIT); CADO (arXiv 2602.08210) has no released code.
+
+* Backbone: anisotropic GNN with edge gating, sum aggregation, layer norm, per-layer time embedding on edges,
+  zero-initialized per-layer edge output MLP; hidden 256, 12 layers (DIFUSCO / Fast T2T defaults).
+* Diffusion: Bernoulli per edge, T = 1000, beta linear 1e-4 .. 0.02 (DIFUSCO categorical).
+* Fast T2T consistency loss: t ~ U{1..T}, t2 = floor(0.5 t); CE(f(x_t), x0) + CE(f(x_t2), x0) ('truncate' boundary).
+* Inference: 1 or 2 steps from Bern(0.5); cost-guided rewrite at t = 0.2 T with c1 = c2 = 50 and an expected
+  marginal-CO2 surrogate in place of the TSP distance term.
+* Training: AdamW lr 2e-4, weight decay 1e-4, cosine decay, gradient clipping 1.0; checkpoint selection by decoded
+  evaluator cost on held-out training episodes.
+* CADO (planned): REINFORCE over the denoising steps, label-centered reward -(decoded cost - label cost), LoRA rank 2
+  on the input layer and the first 11 GNN layers, full fine-tuning of the last GNN layer and the output layer, lr 1e-5.
+  **Assumptions** (unstated in the paper): LoRA alpha = 2 x rank = 4, Adam.
+
+### Deviations
+
+* Two node types (separate input MLPs); linear input embeddings of the problem features instead of TSP coordinate /
+  distance sine embeddings; the noisy edge value enters as a feature.
+* Rewrite cost term: expected marginal CO2 of the routing (per job, probabilities normalized over its edges).
+* Gradient clipping (1.0) added for stability.
+
+## Compute
+
+* Labels: 1 CPU per episode, cluv round-robin over narval / nibi / mila (`scripts/cluv/submit_labels.sh`).
+* GPU: opt-in CUDA build (`--extra cu118`, `.venv-cu118`, `scripts/cluv/gpu_env.sh`); CPU torch stays the default.
+* The Mila login node is heavily throttled for torch (a 3200x64x64 matmul takes 6 ms): run training and tests on
+  compute nodes.
