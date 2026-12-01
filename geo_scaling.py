@@ -26,6 +26,10 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     dual_screen                dual + screening (sufficiency/dual_screen.py): refined forecasts only for the sites
                                whose answer to the prices changes within their forecast box
     dual_full                  dual with refined forecasts at every site (full information)
+    <planner>_15m              index, screen, index_full, dual, dual_screen or dual_full re-planning its routing every
+                               15 min on this step's actual arrivals instead of hourly on the past hour's (B1's
+                               cadence): the index family rebuilds its cost curves every step, the duals coordinate
+                               every step
     ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run)
     ppo_sample:<run_dir>       B3 with each job's site sampled from the policy instead of the argmax (seeded by the
                                episode seed)
@@ -96,7 +100,24 @@ def make_method(name, args):
         if kind != 'router':
             raise ValueError(f'{name}: jmpc pairs with a router (origin, greedy_ci, merit, ppo:<dir>), not {kind!r}')
         return 'jmpc', RouterWithJMPC(router, make_jmpc(args.jmpc), plan_room=tag == 'jmpc_plan')
+    if name.endswith('_15m'):   # an hourly planner re-planning its routing every 15 min
+        base = name[:-len('_15m')]
+        if base not in ('index', 'screen', 'index_full', 'dual', 'dual_screen', 'dual_full'):
+            raise ValueError(f'{name}: _15m applies to index, screen, index_full, dual, dual_screen, dual_full')
+        if base.startswith('dual'):
+            a = argparse.Namespace(**vars(args))
+            a.cadence_15m = True
+            return make_method(base, a)
+        import types
+        from geo_mpc import JointMPCPolicy
+        kind, policy = make_method(base, args)
+        policy.coord_every = 1                       # cost curves rebuilt every step (IndexPolicy.act)
+        policy.arrivals = 'current'                  # ... for this step's actual arrivals, not the past hour's
+        policy._bundles = types.MethodType(JointMPCPolicy._bundles, policy)
+        return kind, policy
     kw = {'window_h': args.window_h, 'levels': args.levels, 'admission': args.admission}
+    if getattr(args, 'cadence_15m', False):          # duals: B1's cadence, every step on this step's actual arrivals
+        kw.update(coord_every=1, arrivals='current')
     fc = {'sigma24': args.sigma24, 'rho': args.rho, 'fc_seed': args.seed}
     if name in JOB_ROUTERS:
         return 'router', JobRouter(name)
