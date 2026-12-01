@@ -42,12 +42,14 @@ def episode_days(month, days_per_episode):
 
 
 def make_ok(geo, fb):
-    """(day, hour) -> True if no arrival forecast of that episode targets the forecaster's training days."""
+    """(day, hour) -> True if no arrival forecast of that episode targets the forecaster's training days.
+    Every step of the episode counts, the drain period included: arrivals stop there, but the planners still ask
+    for the forecast bundles (and observe the forecaster) at every step, and it raises on any such origin."""
     def ok(day, hour):
         utc0 = int(day * STEPS_PER_DAY + hour * 4 - geo.utc_offsets[0] * 4)
         n = fb.trace['n_steps']
-        for t in range(0, geo.horizon - geo.drain_steps, 4):
-            if fb._on_training_days(int(((utc0 + t) % n) // 4) - 1):
+        for o in sorted({int(((utc0 + t) % n) // 4) - 1 for t in range(geo.horizon)}):
+            if fb._on_training_days(o):
                 return False
         return True
     return ok
