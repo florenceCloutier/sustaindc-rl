@@ -29,6 +29,9 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
     mpc_region_fc_<fut>[_merit]  regional MPC (geo_mpc_regional.py): the forecast-only joint LP over REGIONS (sites of a
                                region pooled into one), each region's share split among its sites by capacity share
                                (_merit: by marginal CO2 inside the region); <fut> as for mpc_fc_ (class_med = option 1)
+    sg_fc_class_med[_polyak|_dimin][_r<k>]  dual decomposition with subgradient price updates (geo_subgrad.py): the
+                               same problem and site LPs as dual_fc_class_med, no master LP; adaptive per-bundle steps
+                               (default), target-level Polyak or diminishing steps; at most k rounds (default 200)
     ppo:<run_dir>              B3, a router trained by train_geo_job_ppo.py (best checkpoint of the run); oracle CI,
                                EDF execution: not comparable with the forecast-only planners
     ppo_fc:<run_dir>           PPO as the router of the forecast-only planners (geo_ppo_planner.py, trained by
@@ -125,6 +128,12 @@ def make_method(name, args):
         return 'policy', RegionalMPCPolicy(future_arrivals=fut, within='merit' if m.group(2) else 'share',
                                            time_limit=args.time_limit, arrival_model=args.arrival_model,
                                            workers=args.workers, **kw)
+    m = re.fullmatch(r'sg_fc_class_med(?:_(polyak|dimin))?(?:_r(\d+))?', name)
+    if m:   # subgradient dual decomposition on forecasts only (option 1's problem)
+        from geo_subgrad import SubgradientDualPolicy
+        extra = {'max_rounds': int(m.group(2))} if m.group(2) else {}
+        return 'policy', SubgradientDualPolicy(step={'polyak': 'polyak', 'dimin': 'diminishing'}.get(m.group(1), 'adaptive'),
+                                               warm='last', time_limit=args.time_limit, workers=args.workers, **extra, **kw)
     if name == 'dual_fc':
         from geo_dual_fc import DualForecastPolicy
         return 'policy', DualForecastPolicy(time_limit=args.time_limit, **fc, **kw)
