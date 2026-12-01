@@ -20,7 +20,11 @@
   --muted: #5e5e5e;
   --line: #d9d9d6;
   --rule: #1c1c1c;           /* table rules */
-  --accent: #1d4f91;         /* links, the one UI accent */
+  --accent: #2b6b3f;         /* links and UI: the poster's green */
+  --accent-dark: #1f4f2e;    /* header band */
+  --tint: #edf4ea;           /* pale green panels */
+  --tint-2: #f6f9f4;         /* figure panels */
+  --tint-line: #cfe0c9;
   --price: #1d4f91;          /* the coordinator / prices (same as the accent) */
   --urgent: #c15a26;
   --flex: #23806b;
@@ -40,14 +44,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #161616; --surface: #161616; --sunk: #242424; --ink: #e6e6e3; --muted: #a3a3a0; --line: #3a3a38; --rule: #e6e6e3;
-    --accent: #8fb3e8; --price: #8fb3e8; --urgent: #e88a5a; --flex: #5cc1a8; --ok: #7cc47f; --no: #7c7c7a; --site: #b8a0e0; --on-color: #161616;
+    --accent: #8cc79a; --accent-dark: #1c3a25; --tint: #1d2a21; --tint-2: #1a211c; --tint-line: #2f4535; --price: #8fb3e8; --urgent: #e88a5a; --flex: #5cc1a8; --ok: #7cc47f; --no: #7c7c7a; --site: #b8a0e0; --on-color: #161616;
     --c1: #8fb3e8; --c2: #e88a5a; --c3: #5cc1a8; --c4: #e08ab4; --c5: #d8b54a;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #161616; --surface: #161616; --sunk: #242424; --ink: #e6e6e3; --muted: #a3a3a0; --line: #3a3a38; --rule: #e6e6e3;
-  --accent: #8fb3e8; --price: #8fb3e8; --urgent: #e88a5a; --flex: #5cc1a8; --ok: #7cc47f; --no: #7c7c7a; --site: #b8a0e0; --on-color: #161616;
+  --accent: #8cc79a; --accent-dark: #1c3a25; --tint: #1d2a21; --tint-2: #1a211c; --tint-line: #2f4535; --price: #8fb3e8; --urgent: #e88a5a; --flex: #5cc1a8; --ok: #7cc47f; --no: #7c7c7a; --site: #b8a0e0; --on-color: #161616;
   --c1: #8fb3e8; --c2: #e88a5a; --c3: #5cc1a8; --c4: #e08ab4; --c5: #d8b54a;
   color-scheme: dark;
 }
@@ -78,7 +82,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 /* layout: contents beside the article on wide screens */
 .page { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 56px; }
-.toc { position: sticky; top: 24px; align-self: start; padding-top: 56px; font: 14px/1.4 var(--font-sans); max-height: calc(100vh - 24px); overflow-y: auto; }
+.toc { position: sticky; top: 24px; align-self: start; padding-top: 40px; font: 14px/1.4 var(--font-sans); max-height: calc(100vh - 24px); overflow-y: auto; }
 .toc ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; }
 .toc ol ol { margin: 3px 0 4px 14px; }
 .toc a { color: var(--muted); text-decoration: none; display: block; padding: 2px 0; }
@@ -87,7 +91,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 main { min-width: 0; display: grid; gap: 56px; }
 main > *, section.chapter > *, figure > *, .demo > *, .hero > * { min-width: 0; }
 
-.hero { padding-top: 56px; display: grid; gap: 14px; }
+.hero { display: grid; gap: 14px; }
 .hero h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.1; font-weight: 700; max-width: 22ch; }
 .hero .authors { font: 15px/1.5 var(--font-sans); color: var(--ink); }
 .hero .lead { font-size: 18.5px; max-width: 68ch; margin-top: 8px; }
@@ -153,6 +157,40 @@ table.data tr.group td { font-style: italic; color: var(--muted); padding-top: 1
 .codemap code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 ol.refs { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 15.5px; max-width: 90ch; }
 footer.page-foot { color: var(--muted); font: 13.5px/1.5 var(--font-sans); max-width: 80ch; }
+
+
+/* ---------- color ---------- */
+.banner { background: var(--accent-dark); color: #fff; margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: 44px max(16px, env(safe-area-inset-left, 0px)) 36px; }
+.banner-inner { max-width: 1240px; margin: 0 auto; padding-left: calc(190px + 56px); display: grid; gap: 12px; }
+.banner h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.1; font-weight: 700; max-width: 24ch; color: #fff; }
+.banner .authors { font: 15px/1.5 var(--font-sans); color: #dbe9dd; }
+.hero { padding-top: 36px; }
+section.chapter > h2 { color: var(--accent); border-bottom: 2px solid var(--accent); }
+section.chapter h3 { color: var(--accent-dark); }
+.toc a.active { color: var(--accent); }
+.toc .eyebrow { color: var(--accent); }
+.facts { background: var(--tint); border: 0; border-left: 4px solid var(--accent); padding: 14px 18px; border-radius: 0 3px 3px 0; }
+.facts b { color: var(--accent-dark); }
+.eq { background: var(--tint); border-radius: 3px; padding: 4px 18px; }
+.callout { border-left: 3px solid var(--accent); background: var(--tint); padding: 12px 18px; border-radius: 0 3px 3px 0; font-style: normal; }
+.card { background: var(--tint-2); border: 1px solid var(--tint-line); border-radius: 3px; padding: 18px 20px; }
+table.data { border-top-color: var(--accent); border-bottom-color: var(--accent); }
+table.data thead th { background: var(--tint); border-bottom-color: var(--accent); }
+table.data th:first-child, table.data td:first-child { padding-left: 10px; }
+table.data tr.ours td { background: var(--tint); }
+table.data tr.ours td:first-child { color: var(--accent-dark); }
+.todo { border-left-color: var(--accent); background: var(--tint-2); padding: 8px 12px; }
+button.primary { background: var(--accent); border-color: var(--accent); }
+dl.symbols dt { color: var(--accent-dark); }
+.codemap code { color: var(--accent-dark); }
+@media (max-width: 1100px) { .banner-inner { padding-left: 0; } }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) section.chapter h3, :root:not([data-theme="light"]) .facts b,
+  :root:not([data-theme="light"]) dl.symbols dt, :root:not([data-theme="light"]) table.data tr.ours td:first-child,
+  :root:not([data-theme="light"]) .codemap code { color: var(--accent); }
+}
+:root[data-theme="dark"] section.chapter h3, :root[data-theme="dark"] .facts b, :root[data-theme="dark"] dl.symbols dt,
+:root[data-theme="dark"] table.data tr.ours td:first-child, :root[data-theme="dark"] .codemap code { color: var(--accent); }
 
 /* ---------- dual demo (scoped) ---------- */
 .demo { display: grid; gap: 20px; }
@@ -232,6 +270,12 @@ footer.page-foot { color: var(--muted); font: 13.5px/1.5 var(--font-sans); max-w
 </style>
 </head>
 <body>
+<header class="banner">
+<div class="banner-inner">
+  <h1>Carbon-aware routing across data centers, at scale</h1>
+  <p class="authors">Florence Cloutier, Charlotte Cloutier and Renaud Senécal<br>IFT 6162 Reinforcement Learning and Optimal Control · Université de Montréal, Mila</p>
+</div>
+</header>
 <div class="page">
 
 <nav class="toc" aria-label="Contents">
@@ -262,9 +306,7 @@ footer.page-foot { color: var(--muted); font: 13.5px/1.5 var(--font-sans); max-w
 <main>
 
 <!-- ============================================================ HERO -->
-<header class="hero">
-  <h1>Carbon-aware routing across data centers, at scale</h1>
-  <p class="authors">Florence Cloutier, Charlotte Cloutier and Renaud Senécal<br>IFT 6162 Reinforcement Learning and Optimal Control · Université de Montréal, Mila</p>
+<section class="hero">
   <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from forecasts only, <b>where</b> each new job goes and <b>when</b> each site starts its jobs, uses its battery and sets its cooling. Our planner, <b>dual</b>, reaches the plan of one central optimization while each site only ever solves its own small problem, so it keeps to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
   <div class="facts">
     <div><b>Routing (stage 1)</b><span>dual: Dantzig–Wolfe price coordination. Sites answer posted prices with plans until no site can improve.</span></div>
@@ -272,7 +314,7 @@ footer.page-foot { color: var(--muted); font: 13.5px/1.5 var(--font-sans); max-w
     <div><b>Simulator</b><span>SustainDC (IT, cooling and battery physics), extended to grids of datacenters and real GPU jobs with deadlines.</span></div>
     <div><b>Goal</b><span>Minimize the grid's total CO₂ while finishing every job before its deadline, deciding within each 15-minute step.</span></div>
   </div>
-</header>
+</section>
 
 <!-- ============================================================ 1 PREMISE -->
 <section class="chapter" id="premise">
