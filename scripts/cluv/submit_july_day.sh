@@ -11,20 +11,21 @@
 #   index        index, screen, index_full       (perfect CI forecasts, sigma24 = 0)
 #   mpc          mpc (B1, joint LP; not at n500, as the scaling runs' MPCs)
 #   dual         dual, dual_screen, dual_full    (perfect CI forecasts)
-#   bounds       hindsight LP bounds battery+cooling and battery@15
+#   bound_bc     hindsight LP bound battery+cooling (27 min at n5; not at n500: one LP over the whole fleet)
+#   bound_b15    hindsight LP bound battery@15 (matches jmpc: cooling held at 15 C; 3 min at n5)
 # LP methods get --time_limit 900 (as the scaling runs). Each group writes its own folder (no concurrent writes):
 #   results_cluv/geo_july_day/v1/<group>/case_<size>_m6_u0.5_n0.0_s<seed>.json
 # Combine with the scaling runs:  python geo_scaling.py --combine <dir>
 #
 #   bash scripts/cluv/submit_july_day.sh             # submit (cluv submit first: mila, narval, nibi)
 #   DRY_RUN=1 bash scripts/cluv/submit_july_day.sh   # print the jobs only
-#   CLUSTER=mila, SIZES="n5 n20", GROUPS_="base bounds", SEEDS="1 2 3" to restrict
+#   CLUSTER=mila, SIZES="n5 n20", GROUPS_="base bound_b15", SEEDS="1 2 3" to restrict
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=results_cluv/geo_july_day/v1
 CLUSTER=${CLUSTER:-first}
 SIZES=${SIZES:-"n5 n20 n100 n500"}
-GROUPS_=${GROUPS_:-"base jmpc_greedy jmpc_merit index mpc dual bounds"}
+GROUPS_=${GROUPS_:-"base jmpc_greedy jmpc_merit index mpc dual bound_bc bound_b15"}
 SEEDS=${SEEDS:-"1 2 3"}
 JMPC='forecast=model,arrivals=fc:step_median'
 
@@ -36,27 +37,30 @@ n5   jmpc_merit   2  4
 n5   index        2  4
 n5   mpc          2  4
 n5   dual         2  4
-n5   bounds       2  8
+n5   bound_bc     3  8
+n5   bound_b15    1  8
 n20  base         1  4
 n20  jmpc_greedy  3  8
 n20  jmpc_merit   3  8
 n20  index        6  8
 n20  mpc          8  8
 n20  dual         6  8
-n20  bounds       6  16
+n20  bound_bc     16 16
+n20  bound_b15    3  16
 n100 base         1  8
 n100 jmpc_greedy  8  16
 n100 jmpc_merit   8  16
 n100 index        16 16
 n100 mpc          36 32
 n100 dual         16 16
-n100 bounds       12 48
+n100 bound_bc     72 64
+n100 bound_b15    16 48
 n500 base         2  32
 n500 jmpc_greedy  20 32
 n500 jmpc_merit   20 32
 n500 index        60 48
 n500 dual         60 48
-n500 bounds       36 128
+n500 bound_b15    48 128
 "
 n=0
 while read -r size group hours mem; do
@@ -70,7 +74,8 @@ while read -r size group hours mem; do
     index)       methods=origin,index,screen,index_full; extra=(--time_limit 900) ;;
     mpc)         methods=origin,mpc; extra=(--time_limit 900) ;;
     dual)        methods=origin,dual,dual_screen,dual_full; extra=(--time_limit 900) ;;
-    bounds)      methods=origin; extra=(--bounds battery+cooling,battery@15) ;;
+    bound_bc)    methods=origin; extra=(--bounds battery+cooling) ;;
+    bound_b15)   methods=origin; extra=(--bounds battery@15) ;;
   esac
   for seed in $SEEDS; do
     cmd=(cluv submit "$CLUSTER" --job-name="jd-$size-$group-s$seed" --time="$hours:00:00" --mem="${mem}G"
