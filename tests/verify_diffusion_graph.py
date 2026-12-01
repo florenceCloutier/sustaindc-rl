@@ -64,11 +64,13 @@ def main():
     geo.reset(200, 10)
     pol.reset(geo)
     n_ok_route = n_steps = 0
+    insts = []
     edge_ok = feat_ok = rigid_ok = one_ok = True
     eval_ok = True
     for _ in range(6):
         if len(geo.arrivals()):
             inst = build_instance(pol, geo)
+            insts.append(inst)
             J, N = inst['job_size'].shape
             prof = admission_profile(snap_of(inst), int(np.ceil(inst['job_ls'].max() + inst['job_dur'].max())) + 2)
             got = np.zeros((J, N), dtype=bool)
@@ -100,6 +102,19 @@ def main():
     check('decoder: rigid jobs at origin', rigid_ok)
     check('decoder: exactly one candidate site per job', one_ok)
     check('evaluator: deterministic, finite, positive CO2', eval_ok)
+
+    # --- label files: pack / savez / unpack round trip with ragged arrays (different windows W per epoch) ---------
+    import tempfile
+    from diffusion.labels import pack, unpack
+    recs = [{**x, 'b1_cost': np.float64(1.5), 'epoch': np.int64(e)} for e, x in enumerate(insts)]
+    with tempfile.TemporaryDirectory() as d:
+        np.savez_compressed(os.path.join(d, 'x.npz'), **pack(recs))
+        back = unpack(dict(np.load(os.path.join(d, 'x.npz'))))
+    same = len(back) == len(recs) and all(np.array_equal(np.asarray(a[k]), np.asarray(b[k])) and
+                                          np.asarray(a[k]).shape == np.asarray(b[k]).shape
+                                          for a, b in zip(recs, back) for k in a)
+    check('labels: pack/savez/unpack round trip (ragged windows)', same,
+          f"W per epoch {sorted({int(x['snap_W']) for x in insts})}")
 
     # --- evaluator: overloading one site costs more than spreading (lateness priced) ------------------------------
     inst_last = inst

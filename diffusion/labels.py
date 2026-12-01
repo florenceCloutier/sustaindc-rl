@@ -31,6 +31,7 @@ from diffusion.evaluator import evaluate  # noqa: E402
 from diffusion.graph import build_instance  # noqa: E402
 
 LABEL_METHOD = 'mpc_fc_step_med_nobundle'
+SAVE_EVERY = 10                   # checkpoint the episode's records every this many epochs
 SEED_BASE = 700000                  # label episode seeds: SEED_BASE + seed (far from test seeds 90000 + k)
 
 
@@ -50,33 +51,32 @@ def training_start(geo, seed):
 
 
 def pack(records):
-    """List of dicts of arrays (same keys) -> flat dict: key -> concatenation along axis 0, key + '__off' offsets."""
+    """List of dicts of arrays (same keys) -> flat dict for np.savez: per key, every record's array raveled and
+    concatenated (key), the offsets into it (key__off) and each record's shape (key__shape, padded with -1). Arrays
+    may differ in every dimension between records (e.g. the snapshot window W)."""
     out = {}
     for key in records[0]:
-        arrs = [np.atleast_1d(np.asarray(r[key])) for r in records]
-        out[key] = np.concatenate(arrs, axis=0) if arrs[0].ndim else np.array(arrs)
-        out[key + '__off'] = np.r_[0, np.cumsum([len(a) for a in arrs])]
+        arrs = [np.asarray(r[key]) for r in records]
+        nd = max(a.ndim for a in arrs)
+        out[key] = np.concatenate([a.ravel() for a in arrs]) if arrs else np.zeros(0)
+        out[key + '__off'] = np.r_[0, np.cumsum([a.size for a in arrs])].astype(np.int64)
+        out[key + '__shape'] = np.array([list(a.shape) + [-1] * (nd - a.ndim) for a in arrs], dtype=np.int64
+                                        ).reshape(len(arrs), nd)
     return out
 
 
 def unpack(z):
-    """Inverse of pack: list of dicts (np.load result or dict)."""
-    keys = [k for k in z.keys() if not k.endswith('__off')]
+    """Inverse of pack: list of dicts of arrays (0-d arrays for scalars)."""
+    keys = [k for k in z.keys() if not (k.endswith('__off') or k.endswith('__shape'))]
     n = len(z[keys[0] + '__off']) - 1
     recs = []
     for e in range(n):
         r = {}
         for k in keys:
-            o = z[k + '__off']
-            v = z[k][o[e]:o[e + 1]]
-            r[k] = v[0] if (v.ndim == 1 and len(v) == 1 and k in SCALAR_KEYS) else v
+            o, shp = z[k + '__off'], z[k + '__shape'][e]
+            r[k] = z[k][o[e]:o[e + 1]].reshape(tuple(int(d) for d in shp if d >= 0))
         recs.append(r)
     return recs
-
-
-SCALAR_KEYS = {'snap_t', 'snap_W', 'snap_cap', 'snap_late_kg', 'n_sites', 'k', 'lp_obj_kg', 'replan_s', 'b1_cost',
-               'b1_co2', 'b1_late', 'merit_cost', 'merit_co2', 'merit_late', 'frac_jobs', 'share_max_min', 'epoch',
-               'b1_fallbacks', 'build_s', 'eval_s'}
 
 
 def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
@@ -93,11 +93,19 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
     geo.reset(d, h)
     pol.reset(geo)
     recs, t_start = [], time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    base = os.path.join(out_dir, f'{scenario}_s{seed}')
+
+    def save(rs):          # atomic: a partial file never replaces a good one
+        if rs:
+            np.savez_compressed(base + '.tmp.npz', **pack(rs))
+            os.replace(base + '.tmp.npz', base + '.npz')
+
     n_mismatch = 0
     while True:
         arr = geo.arrivals()
         rec = None
-        if len(arr) and (max_epochs is None or len(recs) < max_epochs):
+        if len(arr):
             t0 = time.time()
             inst = build_instance(pol, geo, k=k)
             build_s = time.time() - t0
@@ -128,7 +136,11 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
                    'share_max_min': np.float64(mx.min()) if len(mx) else np.float64(1.0),
                    'epoch': np.int64(geo.t), 'b1_fallbacks': np.int64(fb), 'build_s': build_s, 'eval_s': eval_s}
             recs.append(rec)
+            if len(recs) % SAVE_EVERY == 0:
+                save(recs)
             geo.route(route)
+            if max_epochs is not None and len(recs) >= max_epochs:      # smoke runs: stop once enough epochs
+                break
             print(f"[{scenario} s{seed}] t {geo.t:3d} jobs {len(arr):4d} edges {inst['edge_index'].shape[1]:5d} "
                   f"replan {replan_s:6.1f}s build {build_s:5.2f}s eval {eval_s:5.2f}s | B1 {b1c[0]:9.2f} merit "
                   f"{mc[0]:9.2f} kg | frac {rec['frac_jobs']} | decode==B1 {int(np.sum(dec == route))}/{len(arr)}",
@@ -142,10 +154,7 @@ def run_episode(scenario, seed, out_dir, max_epochs=None, k=None, year=2023):
         _, _, _, truncated, _ = geo.step({'route': None, 'starts': pol.starts(geo), 'sites': pol.site_actions(geo)})
         if truncated:
             break
-    os.makedirs(out_dir, exist_ok=True)
-    base = os.path.join(out_dir, f'{scenario}_s{seed}')
-    if recs:
-        np.savez_compressed(base + '.npz', **pack(recs))
+    save(recs)
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     meta = {'scenario': scenario, 'seed': seed, 'episode_seed': a.seed, 'start': {'day': int(d), 'hour': int(h)}, 'label_method': LABEL_METHOD, 'k': k, 'epochs': len(recs), 'commit': commit,
             'seconds': time.time() - t_start, 'decode_mismatch_jobs': n_mismatch,
