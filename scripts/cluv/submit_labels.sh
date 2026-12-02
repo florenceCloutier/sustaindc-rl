@@ -7,6 +7,7 @@
 #   PLAN="n5:1-6:4:8" bash scripts/cluv/submit_labels.sh                    # the pilot
 #   PLAN="n5:7-106:4:8 v5eu:1-34:12:12 v4us:1-34:12:12 v5za:1-34:12:12" OUT=... bash scripts/cluv/submit_labels.sh
 #   DRY_RUN=1 ...                                                          # print only
+# CLUV_FLAGS (default --no-fetch-results --no-sync-datasets: submit without the slow pre-submit sync of results / data).
 # PLAN: space-separated <scenario>:<first>-<last seed>:<hours>:<mem GB>. OUT (results_cluv/diffusion/labels/pilot),
 # CLUSTERS (narval nibi mila).
 set -euo pipefail
@@ -18,7 +19,7 @@ n=0
 for item in $PLAN; do
   IFS=: read -r sc range hours mem <<< "$item"
   for s in $(seq "${range%-*}" "${range#*-}"); do
-    cmd=(cluv submit "${CLUSTERS[$((n % ${#CLUSTERS[@]}))]}" --job-name="lab-$sc-s$s" --time="$hours:00:00"
+    cmd=(cluv submit "${CLUSTERS[$((n % ${#CLUSTERS[@]}))]}" ${CLUV_FLAGS:---no-fetch-results --no-sync-datasets} --job-name="lab-$sc-s$s" --time="$hours:00:00"
          --mem="${mem}G" --cpus-per-task=1 -- python -m diffusion.labels --scenario "$sc" --seeds "$s"
          --out_dir "$OUT/$sc")
     n=$((n + 1))

@@ -113,8 +113,9 @@ def run(scenario, seed, epochs, H, out_dir, label_dir=None):
             for rname, route in (('b1', b1), ('merit', mer)):
                 for cont in ('merit', 'b1'):
                     co2, late = branch(geo, pol, route, cont, H, rng_state)
+                    marks = sorted({hh for hh in MARKS_H + (24,) if 4 * hh <= H} | {H // 4})
                     res[f'{rname}|{cont}'] = {f'{hh}h': {'co2': float(co2[:4 * hh].sum()), 'late': float(late[:4 * hh].sum()),
-                                                        'steps': int(min(len(co2), 4 * hh))} for hh in MARKS_H}
+                                                        'steps': int(min(len(co2), 4 * hh))} for hh in marks}
             np.random.set_state(rng_state[0])
             random.setstate(rng_state[1])
             p = pilot.get(t)

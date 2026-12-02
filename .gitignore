@@ -42,3 +42,4 @@ data/Weather/DCC_*
 # cluv / uv
 .venv/
 results_cluv
+.venv-cu118/
