@@ -15,8 +15,9 @@ Opt-in deviation (agg='mean'): neighbour messages averaged over the node's degre
 input scale does not grow with the number of jobs routed per step (large fleets, top-k pruning concentrate edges).
 
 Opt-in (edge_kg=True): edge features 3-5 (marginal CO2 now / at best start / their difference, per unit of site
-load) are multiplied by feature 0 (the job's size at that site), i.e. the job's own kg rate: per unit load they scale
-with the site's capacity, which the homogeneous training fleets never vary.
+load) are multiplied by feature 0 (the job's size at that site), i.e. the job's own kg rate, which does not scale
+with the site's capacity. (The training fleets already mix 0.5 / 1 / 2 MW sites, so the default model sees capacity
+variation too; this option was an ablation and did not help on the July-day episodes.)
 
 Deviations from DIFUSCO, forced by the problem: two node types (separate input embeddings for jobs and sites);
 input embeddings are linear on the graph.py features instead of TSP coordinate / distance sine embeddings; the noisy
