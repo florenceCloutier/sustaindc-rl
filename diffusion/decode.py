@@ -25,37 +25,47 @@ def scores_from_heatmap(inst, p):
     return s
 
 
-def decode(inst, scores, return_fallbacks=False):
+def decode(inst, scores, return_fallbacks=False, headroom=1.0, return_flags=False):
+    """headroom < 1 (opt-in): a site admits a job only if its latest-start peak stays within headroom x capacity; the
+    full capacity is used only when no site meets that. return_flags: per job, 0 = best candidate within the limit,
+    1 = best candidate only within full capacity (headroom < 1), 2 = cheapest fitting non-candidate (pruned
+    instance), 3 = no site fits: least overflow. Rigid jobs: 0."""
     jobs, snap = jobs_of(inst), snap_of(inst)
     J, N = jobs['size'].shape
     out = np.full(J, -1, dtype=np.int64)
-    fallbacks = 0
+    flags = np.zeros(J, dtype=np.int8)
     if J == 0:
-        return (out, 0) if return_fallbacks else out
+        res = (out,) + ((0,) if return_fallbacks else ()) + ((flags,) if return_flags else ())
+        return res if len(res) > 1 else out
     n = int(np.ceil(jobs['ls'].max() + jobs['dur'].max())) + 2
     lat = admission_profile(snap, n)
     cap = float(snap['cap'])
     sites = np.arange(N)
     fb_kg = inst.get('fallback_kg')
+    limits = ((cap * headroom, 0), (cap, 1)) if headroom < 1.0 else ((cap, 0),)
     for k in np.argsort(jobs['ls'], kind='stable'):
         last = int(max(np.floor(jobs['ls'][k] + 1e-9), 0))
         span = int(np.ceil(jobs['dur'][k] - 1e-9))
         if jobs['rigid'][k]:
             i = int(jobs['origin'][k])
         else:
-            fits = lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites] <= cap + 1e-12
-            s = np.where(fits, scores[k], -np.inf)
-            if np.isfinite(s).any():
-                i = int(np.argmax(s))
-            elif fb_kg is not None and fits.any():        # pruned instance: cheapest site where it fits
-                fallbacks += 1
-                i = int(np.argmin(np.where(fits, fb_kg[k], np.inf)))
-            else:
-                fallbacks += 1
-                i = int(np.argmin(lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites]))
+            peak = lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites]
+            i = None
+            for lim, code in limits:
+                fits = peak <= lim + 1e-12
+                s = np.where(fits, scores[k], -np.inf)
+                if np.isfinite(s).any():
+                    i, flags[k] = int(np.argmax(s)), code
+                    break
+                if fb_kg is not None and fits.any():     # pruned instance: cheapest site where it fits
+                    i, flags[k] = int(np.argmin(np.where(fits, fb_kg[k], np.inf))), 2
+                    break
+            if i is None:                                # admitted nowhere: least overflow
+                i, flags[k] = int(np.argmin(peak)), 3
         lat[i, last:last + span] += jobs['size'][k, i]
         out[k] = i
-    return (out, fallbacks) if return_fallbacks else out
+    res = (out,) + ((int((flags >= 2).sum()),) if return_fallbacks else ()) + ((flags,) if return_flags else ())
+    return res if len(res) > 1 else out
 
 
 def merit_scores(inst, A_now):

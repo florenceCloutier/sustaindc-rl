@@ -19,6 +19,7 @@ All checks are arithmetic on the clock (GeoJobsDC: utc0 = day * 96 + hour * 4 - 
     python -m diffusion.split --scenarios n5 n20 n50 dcc15     # counts per scenario
 """
 import argparse
+import calendar
 import os
 import random
 import sys
@@ -33,6 +34,17 @@ STEPS_PER_DAY = 96
 HIST_DAYS = 7
 BLOCK_DAYS = 49
 
+
+
+def year_days(year):
+    return 366 if calendar.isleap(year) else 365
+
+
+def fits(day, hour, hour_shift, days, year):
+    """True if an episode of `days` days starting at (day, hour) in the first site's clock stays inside the data
+    year at every site (each site starts at day, hour + its shift in its own clock). As geo_protocol.fits."""
+    start = day * 24 + hour + np.asarray(hour_shift, dtype=float)
+    return bool(start.min() >= 0 and (start.max() + 24 * days) <= 24 * year_days(year))
 
 def make_scenario_geo(scenario, days=TEST_DAYS, month=TEST_MONTH):
     from geo_scaling import make_geo
@@ -93,7 +105,6 @@ def reference_tests(scenario='n5'):
 def train_starts(geo, tests=None, year=YEAR):
     """Usable 1-day training starts (day, hour) on an hourly grid (geo's first-site clock), and a dict of why the
     others were dropped. tests: default the reference test episodes (absolute utc0, reference_tests())."""
-    from geo_protocol import fits, year_days
     tests = tests if tests is not None else reference_tests()
     test_blocks = set().union(*[set(e['block_days']) for e in tests])
     span = geo.horizon                                     # steps of one episode (arrivals + drain)
