@@ -41,8 +41,12 @@ that overflows least. The same rule as `merit_fc` / `ppo_fc` / B1's per-job rout
 B1 forecast-only per-job (`mpc_fc_step_med_nobundle`) drives the training episodes; per epoch: the instance, B1's
 routing, its joint-LP objective (metadata), fractionality, merit's routing, evaluator costs, and `b1_fallback` (B1
 hit its 900 s limit and fell back to merit: excluded from training). Training fleets: n5 (AU-NSW, AU-VIC, BR-SP,
-CA-ON, CL-SIC) + opt-in `v5eu`, `v4us`, `v5za` (the other 10 regions, n5-style variants, 5 MW each), so all 15
-regions appear in training. dcc15 dropped: B1 per-job times out on every epoch at 15 sites.
+CA-ON, CL-SIC) + opt-in `v5eu`, `v4us`, `v5za` (the other 10 regions), so all 15 regions appear in training. The
+new fleets use the same site generator as n5 (`make_sites`: each site's capacity drawn from 0.5 / 1 / 2 MW, plus
+cooling configuration and battery), with seeds chosen so each fleet totals 5 MW like n5 (n5: 2, 0.5, 1, 1, 0.5 MW;
+v5eu: 0.5, 1, 1, 0.5, 2; v4us: 2, 0.5, 2, 0.5; v5za: 2, 0.5, 0.5, 1, 1). Similar total capacity gives similar
+arrivals per epoch, which keeps B1 under its solve limit. So every training fleet mixes site capacities, as the test
+fleets n20 / n50 / n500 do (n500: 152 / 173 / 175 sites of 0.5 / 1 / 2 MW). dcc15 dropped: B1 per-job times out on every epoch at 15 sites.
 
 Pilot (n5, 6 episodes, 330 instances): B1 27 s per epoch (median 14, max 215); 1.1% of jobs have split shares; 0
 fallbacks; B1 and merit differ on 55% of jobs; ~230 CPU-h for 30k instances.
@@ -87,3 +91,9 @@ Fast T2T (Thinklab-SJTU/Fast-T2T, MIT); CADO (arXiv 2602.08210) has no released 
 * GPU: opt-in CUDA build (`--extra cu118`, `.venv-cu118`, `scripts/cluv/gpu_env.sh`); CPU torch stays the default.
 * The Mila login node is heavily throttled for torch (a 3200x64x64 matmul takes 6 ms): run training and tests on
   compute nodes.
+
+## Corrections
+
+* Commit 4d3ce38 (top-k pruning fix) says the training fleets have equal-capacity sites. They do not: n5 and the
+  v5eu / v4us / v5za fleets mix 0.5 / 1 / 2 MW sites (see Labels). The fix itself stands: ranking candidates by
+  marginal CO2 per unit of site load favours small sites; only pruned instances (n50, n500) were affected.

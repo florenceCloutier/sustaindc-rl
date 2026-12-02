@@ -16,8 +16,9 @@ Names:
     dccluster5, us4, eu_asia   the fixed sets of geo_hardness.py (one default site per region)
     dcc15                      every imported region once (default variant)
     n<N>[h][s<seed>]           N sites as above, e.g. n50, n200s3, n20h (homogeneous)
-    v5eu, v4us, v5za           opt-in training fleets for the diffusion router: the regions n5 lacks, with n5-style
-                               seeded variants (VARIANT_SETS); together with n5 every imported region appears
+    v5eu, v4us, v5za           opt-in training fleets for the diffusion router: the regions n5 lacks, sites drawn
+                               like n5's (make_sites: 0.5 / 1 / 2 MW, ...), seeds chosen so each fleet totals 5 MW
+                               like n5 (VARIANT_SETS); together with n5 every imported region appears
 
     from geo_scenarios import site_configs
     sites = site_configs('n50', year=2023)          # list of GeoJobsDC site dicts
