@@ -11,7 +11,8 @@ committed and queued load. Never the true future.
             the planners' admission test at the start of the epoch (the job fits at its latest start with every job
             already queued there at its latest start, geo_index.IndexPolicy._latest_profile); a job admitted nowhere
             keeps every site (the decoder's overflow fallback can send it anywhere). Optional top-k pruning by
-            estimated marginal CO2 (k=None: no pruning).
+            the job's estimated kg at each site (k=None: no pruning); a pruned instance carries 'fallback_kg' (J, N)
+            for the decoder.
     variable one binary per edge, exactly one selected per (non-forecast) job (enforced by decode.py)
 
 Features (all finite, roughly unit scale):
@@ -181,8 +182,12 @@ def build_instance(pol, geo, k=None, W=None):
     cand[none] = True                                                  # admitted nowhere: overflow fallback anywhere
     cand[jobs['rigid']] = False
     cand[np.flatnonzero(jobs['rigid']), jobs['origin'][jobs['rigid']]] = True
-    if k is not None and k < N:
-        score = np.where(cand, mco2[:, :, 1], np.inf)
+    pruned = k is not None and k < N
+    if pruned:
+        # rank by the job's own estimated kg (marginal CO2 per unit load x its size at that site): per unit load alone
+        # favours small sites on mixed-capacity fleets, and every job would get the same few candidates
+        kg = mco2[:, :, 1] * jobs['size']
+        score = np.where(cand, kg, np.inf)
         keep = np.zeros_like(cand)
         top = np.argsort(score, axis=1, kind='stable')[:, :k]
         np.put_along_axis(keep, top, True, axis=1)
@@ -200,6 +205,8 @@ def build_instance(pol, geo, k=None, W=None):
             'job_feat': job_feat.astype(np.float32), 'site_feat': site_feat.astype(np.float32),
             'edge_index': np.stack([jj, ii]).astype(np.int64), 'edge_feat': edge_feat.astype(np.float32),
             'n_sites': np.int64(N), 'k': np.int64(-1 if k is None else k)}
+    if pruned:      # decoder fallback when no candidate edge fits: the cheapest site (estimated kg) where the job fits
+        inst['fallback_kg'] = kg.astype(np.float32)
     return inst
 
 
