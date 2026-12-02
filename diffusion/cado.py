@@ -147,6 +147,7 @@ def main():
         x['_label_cost'] = evaluate(x, x['b1_route'], args.evaluator)[0]
     model, cfg = load_model(args.init, args.device)
     params = hybrid_finetune(model, args.rank, args.alpha)
+    model.to(args.device)                              # the new LoRA parameters are created on the CPU
     opt = torch.optim.Adam(params, lr=args.lr)
     diff = BernoulliDiffusion()
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
