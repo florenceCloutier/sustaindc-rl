@@ -11,6 +11,9 @@ both ways along each job-site edge (the graph is undirected). Output: 2 logits p
 Inputs (diffusion/graph.py): job features, site features, edge features, the noisy edge state x_t in {0, 1}, the
 timestep t. Graphs are batched by concatenation (node offsets), so no PyTorch Geometric dependency.
 
+Opt-in deviation (agg='mean'): neighbour messages averaged over the node's degree instead of summed, so a site's
+input scale does not grow with the number of jobs routed per step (large fleets, top-k pruning concentrate edges).
+
 Deviations from DIFUSCO, forced by the problem: two node types (separate input embeddings for jobs and sites);
 input embeddings are linear on the graph.py features instead of TSP coordinate / distance sine embeddings; the noisy
 edge value is fed as a feature next to the edge features (DIFUSCO embeds it with a scalar sine embedding and adds it).
@@ -31,8 +34,10 @@ def timestep_embedding(t, dim, max_period=10000):
 
 
 class GNNLayer(nn.Module):
-    def __init__(self, hidden):
+    def __init__(self, hidden, agg='sum'):
         super().__init__()
+        assert agg in ('sum', 'mean')
+        self.agg = agg
         self.U, self.V = nn.Linear(hidden, hidden), nn.Linear(hidden, hidden)
         self.A, self.B, self.C = nn.Linear(hidden, hidden), nn.Linear(hidden, hidden), nn.Linear(hidden, hidden)
         self.norm_h, self.norm_e = nn.LayerNorm(hidden), nn.LayerNorm(hidden)
@@ -46,21 +51,25 @@ class GNNLayer(nn.Module):
         agg = torch.zeros_like(h)
         agg.index_add_(0, src, gate * Vh[dst])
         agg.index_add_(0, dst, gate * Vh[src])
+        if self.agg == 'mean':          # degree-normalized (opt-in): node inputs independent of fleet / batch size
+            deg = torch.zeros(h.shape[0], device=h.device).index_add_(0, src, torch.ones_like(src, dtype=h.dtype))
+            deg.index_add_(0, dst, torch.ones_like(dst, dtype=h.dtype))
+            agg = agg / deg.clamp_min(1.0)[:, None]
         return torch.relu(self.norm_h(self.U(h) + agg)), torch.relu(self.norm_e(e_new))
 
 
 class EdgeDiffusionGNN(nn.Module):
     """f_theta(x_t, t, graph) -> (E, 2) logits of the clean edge state x0."""
 
-    def __init__(self, job_dim, site_dim, edge_dim, hidden=256, layers=12, time_dim=None):
+    def __init__(self, job_dim, site_dim, edge_dim, hidden=256, layers=12, time_dim=None, agg='sum'):
         super().__init__()
-        self.hidden, self.n_layers = hidden, layers
+        self.hidden, self.n_layers, self.agg = hidden, layers, agg
         td = time_dim or hidden // 2
         self.job_in = nn.Sequential(nn.Linear(job_dim, hidden), nn.ReLU(), nn.Linear(hidden, hidden))
         self.site_in = nn.Sequential(nn.Linear(site_dim, hidden), nn.ReLU(), nn.Linear(hidden, hidden))
         self.edge_in = nn.Sequential(nn.Linear(edge_dim + 1, hidden), nn.ReLU(), nn.Linear(hidden, hidden))
         self.time_embed = nn.Sequential(nn.Linear(hidden, td), nn.ReLU(), nn.Linear(td, td))
-        self.layers = nn.ModuleList([GNNLayer(hidden) for _ in range(layers)])
+        self.layers = nn.ModuleList([GNNLayer(hidden, agg) for _ in range(layers)])
         self.time_layers = nn.ModuleList([nn.Sequential(nn.ReLU(), nn.Linear(td, hidden)) for _ in range(layers)])
         self.out_layers = nn.ModuleList([nn.Sequential(nn.LayerNorm(hidden), nn.ReLU(), nn.Linear(hidden, hidden))
                                          for _ in range(layers)])
