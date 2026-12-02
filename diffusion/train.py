@@ -5,7 +5,8 @@ are dropped. Split by episode (whole files): ceil(--val_frac x episodes) of each
 for model selection; never the July-day test episodes (labels come only from diffusion/split.py training starts).
 Targets: x0 = 1 on each job's B1 edge.
 
-Model selection is on DECODED COST, not loss: every --eval_every steps, the validation instances are decoded
+Also logged: label agreement (fraction of jobs decoded to B1's site) next to merit's agreement with B1, since the
+replay check found the per-epoch evaluator only weakly related to real cost. Model selection is on DECODED COST: every --eval_every steps, the validation instances are decoded
 (1 inference step, decode.py) and costed with the evaluator (--evaluator); the checkpoint with the lowest mean
 (decoded - label) cost is kept as best.pt. Defaults follow Fast T2T / DIFUSCO (AdamW lr 2e-4, weight decay 1e-4,
 cosine decay, hidden 256, 12 layers, T = 1000, alpha = 0.5); deviations are flags.
@@ -50,7 +51,7 @@ def load_split(root, scenarios, val_frac):
 
 
 def evaluate_decoded(model, diff, val, device, evaluator, steps=1, bs=16):
-    gaps, rel, vs_merit = [], [], []
+    gaps, rel, vs_merit, agree, agree_merit = [], [], [], [], []
     model.eval()
     for k in range(0, len(val), bs):
         chunk = val[k:k + bs]
@@ -61,13 +62,16 @@ def evaluate_decoded(model, diff, val, device, evaluator, steps=1, bs=16):
             c = evaluate(x, r, evaluator)[0]
             lab = evaluate(x, x['b1_route'], evaluator)[0]
             mer = evaluate(x, x['merit_route'], evaluator)[0]
+            agree.append(float(np.mean(r == x['b1_route'])))
+            agree_merit.append(float(np.mean(x['merit_route'] == x['b1_route'])))
             gaps.append(c - lab)
             rel.append((c - lab) / lab)
             vs_merit.append(c - mer)
     model.train()
     return {'gap_kg': float(np.mean(gaps)), 'gap_rel': float(np.mean(rel)), 'vs_merit_kg': float(np.mean(vs_merit)),
             'better_than_label': float(np.mean(np.array(gaps) < -1e-9)),
-            'better_than_merit': float(np.mean(np.array(vs_merit) < -1e-9))}
+            'better_than_merit': float(np.mean(np.array(vs_merit) < -1e-9)),
+            'label_agreement': float(np.mean(agree)), 'merit_label_agreement': float(np.mean(agree_merit))}
 
 
 def main():
