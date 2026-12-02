@@ -2,6 +2,7 @@
 cost (the cost of B1's routing under the same evaluator).
 
     cost = CO2 over the window + late_kg x late load-steps          (kg; late_kg as geo_ppo_planner.late_kg_of)
+    priced: + beta x capacity used x its opportunity price (capacity_prices; opt-in CADO look-ahead reward)
 
 Stage 2 approximation (stated; validated against the simulator in Phase 3): at every site, earliest-deadline-first
 whenever a job fits (GeoJobsDC's default start rule, start_local(None)): at each step the queued jobs (already queued
@@ -16,12 +17,13 @@ same steps.
 """
 import numpy as np
 
-from diffusion.graph import jobs_of, snap_of
+from diffusion.graph import _step_slope, admission_profile, jobs_of, snap_of
 
 
-def site_cost(snap, i, size, dur, ls, rel=None):
+def site_cost(snap, i, size, dur, ls, rel=None, return_occ=False):
     """(CO2 kg, late load-steps) of site i running its running jobs plus the queued jobs (size, dur, ls) EDF; rel:
-    per job, the first step it may start (forecast jobs: their release), default 0."""
+    per job, the first step it may start (forecast jobs: their release), default 0. return_occ: also the site's
+    occupancy (W,) under that schedule."""
     W, cap = int(snap['W']), float(snap['cap'])
     occ = snap['run_occ'][i].copy()
     util = snap['run_util'][i].copy()
@@ -42,7 +44,8 @@ def site_cost(snap, i, size, dur, ls, rel=None):
                 util[steps] += size[k] * np.clip(tau + dur[k] - steps, 0.0, 1.0)
         late += float(size[waiting & (ls < tau)].sum())
     e = np.max(snap['sl'][i] * util[:, None] + snap['ic'][i], axis=1)           # kWh per step
-
+    if return_occ:
+        return float(np.sum(snap['ci'][i] * e)) / 1e3, late, occ
     return float(np.sum(snap['ci'][i] * e)) / 1e3, late
 
 
@@ -88,9 +91,22 @@ def site_cost_greedy(snap, i, size, dur, ls):
 STAGE2 = {'edf': site_cost, 'greedy': site_cost_greedy}
 
 
+def evaluator_name(s):
+    """argparse type for --evaluator: edf, greedy, priced or priced_b<beta>."""
+    import argparse
+    import re
+    if s in STAGE2 or re.fullmatch(r'priced(_b\d+(\.\d+)?)?', s):
+        return s
+    raise argparse.ArgumentTypeError(f'unknown evaluator {s!r} (edf, greedy, priced, priced_b<beta>)')
+
+
 def evaluate(inst, route, stage2='edf'):
     """stage2: 'edf' (start as soon as a job fits; the default above) or 'greedy' (each job at its cheapest feasible
-    start within its slack, site_cost_greedy)."""
+    start within its slack, site_cost_greedy); 'priced' / 'priced_b<beta>': edf plus the capacity rent
+    (evaluate_priced, beta default 1), the cost then includes beta x rent."""
+    if stage2.startswith('priced'):
+        beta = float(stage2[len('priced_b'):]) if stage2.startswith('priced_b') else 1.0
+        return evaluate_priced(inst, route, beta)[:3]
     site_fn = STAGE2[stage2]
     snap, jobs = snap_of(inst), jobs_of(inst)
     route = np.asarray(route, dtype=np.int64)
@@ -104,6 +120,55 @@ def evaluate(inst, route, stage2='edf'):
         co2 += c
         late += l_
     return co2 + float(snap['late_kg']) * late, co2, late
+
+
+def site_cap_mw(inst):
+    """Site IT capacities (MW): the snapshot's cap_w, else site feature 0 (capacity / CAP_MW_SCALE; older label files)."""
+    from diffusion.graph import CAP_MW_SCALE
+    if 'snap_cap_w' in inst:
+        return np.asarray(inst['snap_cap_w'], float) / 1e6
+    return np.asarray(inst['site_feat'][:, 0], float) * CAP_MW_SCALE
+
+
+def capacity_prices(inst, util=0.5):
+    """(N, W) opportunity cost of site capacity, kg per step per unit of site i's capacity (the CADO look-ahead price,
+    option 'priced'). From the instance alone (no forecast jobs): at each step tau the fleet's expected load is
+    L(tau) = max(committed load, util x total capacity) (committed = running + queued jobs at their latest start, the
+    admission profile; util = the episodes' target utilization). Filling the sites in merit order (marginal CO2 per MW
+    at half load, forecast CI and energy lines) up to L gives the clearing site m(tau) and its rate lambda(tau); a MW
+    used at a cheaper site displaces future work to the clearing site: price_i(tau) = max(0, lambda - c_i) per MW,
+    0 at sites above the clearing rate."""
+    snap = snap_of(inst)
+    W = int(snap['W'])
+    cap_mw = site_cap_mw(inst)
+    N = len(cap_mw)
+    slope = _step_slope(snap['sl'], snap['ic'], np.full((N, W), 0.5))
+    c = snap['ci'] * slope / 1e3 / cap_mw[:, None]                          # kg per MW per step
+    committed = (admission_profile(snap, W) * cap_mw[:, None]).sum(axis=0)
+    L = np.maximum(committed, util * cap_mw.sum())
+    order = np.argsort(c, axis=0, kind='stable')                             # (N, W) site order per step
+    cum = np.cumsum(cap_mw[order], axis=0)
+    m = np.minimum((cum < L[None, :] - 1e-9).sum(axis=0), N - 1)            # clearing position per step
+    lam = c[order[m, np.arange(W)], np.arange(W)]
+    return np.maximum(lam[None, :] - c, 0.0) * cap_mw[:, None]
+
+
+def evaluate_priced(inst, route, beta=1.0, util=0.5, prices=None):
+    """evaluate() (EDF stage 2) plus beta x the capacity the routing's schedule uses, priced by capacity_prices: a
+    one-epoch cost with a look-ahead term for using up cheap capacity that future jobs would want. Returns (cost,
+    co2, late, rent); the rent includes the running and queued jobs' occupancy, the same for every routing up to
+    EDF reordering, so only differences between routings matter."""
+    snap, jobs = snap_of(inst), jobs_of(inst)
+    route = np.asarray(route, dtype=np.int64)
+    pr = capacity_prices(inst, util) if prices is None else prices
+    co2 = late = rent = 0.0
+    for i in range(int(inst['n_sites'])):
+        q, r = snap['q_site'] == i, route == i
+        c, l_, occ = site_cost(snap, i, np.r_[snap['q_size'][q], jobs['size'][r, i]],
+                               np.r_[snap['q_dur'][q], jobs['dur'][r]], np.r_[snap['q_ls'][q], jobs['ls'][r]],
+                               return_occ=True)
+        co2, late, rent = co2 + c, late + l_, rent + float(np.dot(pr[i], occ))
+    return co2 + float(snap['late_kg']) * late + beta * rent, co2, late, rent
 
 
 def forecast_jobs(bundles):
@@ -120,7 +185,6 @@ def evaluate_fc(inst, route, fc, A_now):
     forecast jobs are routed by a fixed rule, the same for every routing of the instance: merit (lowest marginal CO2
     now, A_now) among the sites where the job fits at its latest start on the admission profile left by the real
     jobs (decode.py's test), in release order. So a routing that leaves room where future work is cheap gains."""
-    from diffusion.graph import admission_profile
     snap, jobs = snap_of(inst), jobs_of(inst)
     route = np.asarray(route, dtype=np.int64)
     N, W, cap = int(inst['n_sites']), int(snap['W']), float(snap['cap'])

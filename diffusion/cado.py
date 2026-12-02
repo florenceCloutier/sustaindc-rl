@@ -35,7 +35,7 @@ import torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from diffusion.decode import decode, scores_from_heatmap  # noqa: E402
-from diffusion.evaluator import evaluate  # noqa: E402
+from diffusion.evaluator import evaluate, evaluator_name  # noqa: E402
 from diffusion.fast_t2t import BernoulliDiffusion  # noqa: E402
 from diffusion.model import batch_graphs  # noqa: E402
 from diffusion.policy import load_model  # noqa: E402
@@ -122,7 +122,8 @@ def main():
     p.add_argument('--data', required=True)
     p.add_argument('--scenarios', nargs='+', default=['n5', 'v5eu', 'v4us', 'v5za'])
     p.add_argument('--out', required=True)
-    p.add_argument('--evaluator', default='edf', choices=('edf', 'greedy'))
+    p.add_argument('--evaluator', default='edf', type=evaluator_name,
+                   help='CADO reward / checkpoint cost: edf, greedy, priced (edf + capacity rent), priced_b<beta>')
     p.add_argument('--steps', type=int, default=1, help='consistency steps in the MDP (Fast T2T init: 1)')
     p.add_argument('--epochs', type=int, default=1500)
     p.add_argument('--samples_per_epoch', type=int, default=512)

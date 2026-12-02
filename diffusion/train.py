@@ -29,7 +29,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from diffusion.decode import decode, scores_from_heatmap  # noqa: E402
-from diffusion.evaluator import evaluate  # noqa: E402
+from diffusion.evaluator import evaluate, evaluator_name  # noqa: E402
 from diffusion.fast_t2t import BernoulliDiffusion, consistency_loss, infer  # noqa: E402
 from diffusion.graph import EDGE_FEATS, JOB_FEATS, SITE_FEATS  # noqa: E402
 from diffusion.labels import unpack  # noqa: E402
@@ -90,7 +90,7 @@ def main():
     p.add_argument('--steps', type=int, default=20000)
     p.add_argument('--eval_every', type=int, default=1000)
     p.add_argument('--eval_max', type=int, default=400, help='validation instances decoded per evaluation')
-    p.add_argument('--evaluator', default='edf', choices=('edf', 'greedy'))
+    p.add_argument('--evaluator', default='edf', type=evaluator_name)
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     args = p.parse_args()
