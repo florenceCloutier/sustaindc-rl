@@ -83,7 +83,10 @@ Fast T2T (Thinklab-SJTU/Fast-T2T, MIT); CADO (arXiv 2602.08210) has no released 
 
 ## Compute
 
-* Labels: 1 CPU per episode, cluv round-robin over narval / nibi / mila (`scripts/cluv/submit_labels.sh`).
-* GPU: opt-in CUDA build (`--extra cu118`, `.venv-cu118`, `scripts/cluv/gpu_env.sh`); CPU torch stays the default.
+* Labels: 1 CPU per episode (`python -m diffusion.labels`), one job per episode. The cluster launchers used for the
+  reported runs (cluv round-robin over narval / nibi / mila: labels, replay, GPU training, July-day evaluation) need
+  the uv / cluv setup and live on branch `charlotte/diffusion` (`scripts/cluv/submit_*.sh`).
+* GPU: CPU torch (`requirements.txt`) stays the default. For training on GPU, install the CUDA build of the same
+  version in a separate environment: `pip install torch==2.0.0 --index-url https://download.pytorch.org/whl/cu118`.
 * The Mila login node is heavily throttled for torch (a 3200x64x64 matmul takes 6 ms): run training and tests on
   compute nodes.
