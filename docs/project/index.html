@@ -68,6 +68,7 @@ body {
 h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 650; margin: 0; letter-spacing: -0.005em; text-wrap: balance; }
 p { margin: 0; }
 a { color: var(--accent); text-underline-offset: 2px; }
+a.cite { text-decoration: none; }
 code, .mono { font-family: var(--font-mono); font-size: 0.85em; }
 :not(pre) > code { background: var(--sunk); padding: 1px 4px; border-radius: 2px; overflow-wrap: anywhere; }
 .eyebrow { font: 600 12px/1.2 var(--font-sans); color: var(--muted); }
@@ -334,7 +335,7 @@ dl.symbols dt { color: var(--accent-dark); }
   <figure class="card" id="fig-ci">
     <div class="legend-row" id="ciLegend" role="group" aria-label="Grids"></div>
     <svg id="ciChart" viewBox="0 0 860 330" role="img" aria-label="Mean hourly carbon intensity in July 2022 for five US grids"></svg>
-    <figcaption><b>Figure 1. Where and when the power grid is clean.</b> Mean carbon intensity by hour (UTC) in July 2022 for five US balancing authorities, from the repository's EIA data (<code>data/CarbonIntensity</code>). Select a grid to show the 10–90% range across the month's days. The lines overlap and cross: which grid is cleanest depends on the hour, and the day-to-day ranges overlap more still, so neither “always the same region” nor “always the same hour” is a good rule. Time zones also shift the clean hours of each site against the others. Our experiments use 15 world regions (Section 3).</figcaption>
+    <figcaption><b>Figure 1. Where and when the power grid is clean.</b> Mean carbon intensity by hour (UTC) in July 2022 for five US balancing authorities, from the repository's EIA data (<code>data/CarbonIntensity</code>). Select a grid to show the 10–90% range across the month's days. The lines overlap and cross: which grid is cleanest depends on the hour, and the day-to-day ranges overlap more still, so neither “always the same region” nor “always the same hour” is a good rule. Time zones also shift the clean hours of each site against the others. Our experiments use 15 world regions (<a href="#data">Section 3</a>).</figcaption>
   </figure>
 </section>
 
@@ -342,26 +343,26 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="chapter" id="built-on">
   <h2><span class="num-h">2</span>What we built on</h2>
   <div class="prose">
-    <p><b>SustainDC</b> [1] is an open benchmark (Hewlett Packard Enterprise; NeurIPS 2024 Datasets &amp; Benchmarks) that models one datacenter in 15-minute steps. It is built from three separate Gymnasium environments, one per control decision, each with its own agent, observations and reward. They are <i>coupled</i> because each step runs them in a fixed order and each one’s output is the next one’s input:</p>
+    <p><b>SustainDC</b> <a href="#ref-1" class="cite">[1]</a> is an open benchmark (Hewlett Packard Enterprise; NeurIPS 2024 Datasets &amp; Benchmarks) that models one datacenter in 15-minute steps. It is built from three separate Gymnasium environments, one per control decision, each with its own agent, observations and reward. They are <i>coupled</i> because each step runs them in a fixed order and each one’s output is the next one’s input:</p>
     <ol>
       <li><b>Workload scheduling.</b> Decides how much of the flexible work to run now or defer. Its output is the IT utilization actually run this step.</li>
       <li><b>Datacenter.</b> Takes that utilization and the agent’s CRAC setpoint, and computes the power drawn: rack-level IT power (CPU and fan curves that depend on inlet temperature and load) plus cooling (CRAC fans, chiller, pumps, cooling tower). Its output is the total facility power.</li>
       <li><b>Battery.</b> Takes that facility power and decides whether to charge, discharge or idle. Its output is the net draw from the grid, which sets the step’s carbon.</li>
     </ol>
-    <p>All three read the same weather, carbon-intensity and workload traces, so a decision upstream (deferring work, say) changes what the cooling and battery agents see. (In our grid simulator the first environment is bypassed: each site’s utilization comes from the jobs routed to it.) SustainDC ships those traces and MARL baselines through the HARL library [2].</p>
-    <p><b>DCcluster-Opt</b> [3] (HPE's sustain-cluster) provides multi-region data (Electricity Maps CI, Open-Meteo weather for 15 regions) and the Alibaba 2020 GPU job trace with its sizing and deadline rules.</p>
+    <p>All three read the same weather, carbon-intensity and workload traces, so a decision upstream (deferring work, say) changes what the cooling and battery agents see. (In our grid simulator the first environment is bypassed: each site’s utilization comes from the jobs routed to it.) SustainDC ships those traces and MARL baselines through the HARL library <a href="#ref-2" class="cite">[2]</a>.</p>
+    <p><b>DCcluster-Opt</b> <a href="#ref-3" class="cite">[3]</a> (HPE's sustain-cluster) provides multi-region data (Electricity Maps CI, Open-Meteo weather for 15 regions) and the Alibaba 2020 GPU job trace with its sizing and deadline rules.</p>
     <p>We kept SustainDC's physics and interfaces and changed or added the following:</p>
   </div>
   <div class="table-wrap">
     <table class="data">
       <thead><tr><th>Area</th><th>What we changed or added</th></tr></thead>
       <tbody>
-        <tr><td>Cooling physics</td><td>Chiller replaced by the EnergyPlus <code>Chiller:Electric</code> model [5] (efficiency now falls in hot weather, as it should); the CRAC removes exactly the IT heat (steady-state energy balance) instead of a load-dependent fraction of it.</td></tr>
+        <tr><td>Cooling physics</td><td>Chiller replaced by the EnergyPlus <code>Chiller:Electric</code> model <a href="#ref-5" class="cite">[5]</a> (efficiency now falls in hot weather, as it should); the CRAC removes exactly the IT heat (steady-state energy balance) instead of a load-dependent fraction of it.</td></tr>
         <tr><td>Battery</td><td>Lithium-ion (LFP) model rated by duration: one power limit for charge and discharge, 95% one-way efficiencies, 5–95% usable window, charging taper above 90%, discharge capped at the datacenter load.</td></tr>
         <tr><td>Grid simulator</td><td><code>GeoJobsDC</code>: N full SustainDC sites on a common clock, each in its own time zone. Real jobs with power, duration and deadline are routed to per-site queues and run non-preemptively; each site's utilization is the sum of its running jobs.</td></tr>
         <tr><td>Data import</td><td>DCcluster-Opt's CI, weather and job trace converted to SustainDC's formats; scenario generator for 5 to 500 sites with varied capacity, cooling plant and battery.</td></tr>
         <tr><td>Forecasters</td><td>Quantile-regression forecasters for CI (per region) and for job arrivals, trained on data held out from the evaluation (<a href="#forecasts">Section 5.5</a>).</td></tr>
-        <tr><td>Planners and bounds</td><td>The two-stage planners of Section 5 and their baselines, an exact MILP for tiny instances and a perfect-foresight LP lower bound.</td></tr>
+        <tr><td>Planners and bounds</td><td>The two-stage planners of <a href="#method">Section 5</a> and their baselines, an exact MILP for tiny instances and a perfect-foresight LP lower bound.</td></tr>
       </tbody>
     </table>
   </div>
@@ -371,15 +372,15 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="chapter" id="data">
   <h2><span class="num-h">3</span>Data</h2>
   <div class="prose">
-    <p>Everything the planner does not decide comes from real series. The planner never sees their future except through the forecasters of Section 5.5.</p>
+    <p>Everything the planner does not decide comes from real series. The planner never sees their future except through the forecasters of <a href="#forecasts">Section 5.5</a>.</p>
   </div>
   <div class="table-wrap">
     <table class="data">
       <thead><tr><th>Series</th><th>Source</th><th>Coverage</th><th>Used for</th></tr></thead>
       <tbody>
-        <tr><td>Carbon intensity</td><td>Electricity Maps via DCcluster-Opt [3]</td><td>Hourly, 15 regions (US, Europe, Chile, Singapore, Australia, Japan, Korea, …)</td><td>Each site's CO₂; episodes in 2023, the forecaster is fitted on earlier years</td></tr>
+        <tr><td>Carbon intensity</td><td>Electricity Maps via DCcluster-Opt <a href="#ref-3" class="cite">[3]</a></td><td>Hourly, 15 regions (US, Europe, Chile, Singapore, Australia, Japan, Korea, …)</td><td>Each site's CO₂; episodes in 2023, the forecaster is fitted on earlier years</td></tr>
         <tr><td>Weather</td><td>Open-Meteo via DCcluster-Opt</td><td>Hourly, same regions</td><td>Cooling energy (dry and wet bulb temperature)</td></tr>
-        <tr><td>Jobs</td><td>Alibaba 2020 GPU trace [6] (via DCcluster-Opt)</td><td>One real 7-week block (the full-year file repeats it)</td><td>Arrival time, duration, CPU/GPU/memory → power (20 W/core, 500 W/GPU, 2.5 W/GB)</td></tr>
+        <tr><td>Jobs</td><td>Alibaba 2020 GPU trace <a href="#ref-6" class="cite">[6]</a> (via DCcluster-Opt)</td><td>One real 7-week block (the full-year file repeats it)</td><td>Arrival time, duration, CPU/GPU/memory → power (20 W/core, 500 W/GPU, 2.5 W/GB)</td></tr>
       </tbody>
     </table>
   </div>
@@ -431,7 +432,7 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
 <section class="chapter" id="method">
   <h2><span class="num-h">5</span>Method</h2>
   <div class="prose">
-    <p>We split each decision in two stages. <b>Stage 1 (routing)</b> needs a view of the whole grid, but only coarsely: how much each site would charge, in CO₂, for more work of each kind. <b>Stage 2 (execution)</b> needs one site's full state and physics, and nothing about the other sites. Both stages use the same model of a site, a planning LP (Section 5.2), so they agree on what work costs where.</p>
+    <p>We split each decision in two stages. <b>Stage 1 (routing)</b> needs a view of the whole grid, but only coarsely: how much each site would charge, in CO₂, for more work of each kind. <b>Stage 2 (execution)</b> needs one site's full state and physics, and nothing about the other sites. Both stages use the same model of a site, a planning LP (<a href="#site-lp">Section 5.2</a>), so they agree on what work costs where.</p>
   </div>
 
   <h3 id="architecture">5.1 Architecture</h3>
@@ -450,7 +451,7 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
     <p>Each site plans its next 24 h as a linear program over its own queue, running jobs, battery and cooling, on its own CI and weather forecasts; stage 2 executes the first step of that plan.</p>
   </div>
   <div class="prose">
-    <p>The LP is a fluid relaxation: queued jobs are grouped into classes \(c\) by latest start, and a class may be started in fractions. Its window is \(W\) steps (24 h plus the longest job). Variables: \(x_{c,s}\), the share of class \(c\) started at slot \(s\) (15-min slots for the first hour, hourly after); load \(u_\tau\); IT + cooling energy \(z_\tau\); battery flows \(ch_\tau, dis_\tau\) and stored energy \(e_\tau\); an overflow \(v_c\) for work that cannot be placed. For a share \(\phi_b\) of extra work bundle \(b\) (Section 5.3), with its jobs as extra classes:</p>
+    <p>The LP is a fluid relaxation: queued jobs are grouped into classes \(c\) by latest start, and a class may be started in fractions. Its window is \(W\) steps (24 h plus the longest job). Variables: \(x_{c,s}\), the share of class \(c\) started at slot \(s\) (15-min slots for the first hour, hourly after); load \(u_\tau\); IT + cooling energy \(z_\tau\); battery flows \(ch_\tau, dis_\tau\) and stored energy \(e_\tau\); an overflow \(v_c\) for work that cannot be placed. For a share \(\phi_b\) of extra work bundle \(b\) (<a href="#dual">Section 5.3</a>), with its jobs as extra classes:</p>
   </div>
   <div class="eq">$$\begin{aligned}
 V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\,(z_\tau + ch_\tau - dis_\tau) \;+\; \sum_{c,s} \pi^{\mathrm{late}}_{c,s}\, x_{c,s} \;+\; \sum_c \pi^{\mathrm{ov}}_c\, v_c\\
@@ -474,7 +475,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <!-- ---------------- DUAL ---------------- -->
   <h3 id="dual">5.3 Routing: price coordination (dual)</h3>
   <div class="prose">
-    <p><b>Dantzig–Wolfe decomposition</b> [4] is a classical method for large linear programs, introduced by Dantzig and Wolfe in 1960; we apply it, we did not invent it. It fits problems made of many independent blocks tied together by a few shared constraints. Instead of solving everything at once, a small coordinating LP, the <i>master</i>, puts a price on each shared constraint. Each block then solves its own problem at those prices and proposes its best plan. The master finds the best mix of all plans proposed so far, which gives new prices, and the exchange repeats until no block can propose a plan that improves the mix. At that point the mix is optimal for the full problem. In economic terms, the master is an auctioneer adjusting prices until supply meets demand.</p>
+    <p><b>Dantzig–Wolfe decomposition</b> <a href="#ref-4" class="cite">[4]</a> is a classical method for large linear programs, introduced by Dantzig and Wolfe in 1960; we apply it, we did not invent it. It fits problems made of many independent blocks tied together by a few shared constraints. Instead of solving everything at once, a small coordinating LP, the <i>master</i>, puts a price on each shared constraint. Each block then solves its own problem at those prices and proposes its best plan. The master finds the best mix of all plans proposed so far, which gives new prices, and the exchange repeats until no block can propose a plan that improves the mix. At that point the mix is optimal for the full problem. In economic terms, the master is an auctioneer adjusting prices until supply meets demand.</p>
   </div>
   <div class="callout">
     <p>In our routing problem the blocks are the sites (each with its planning LP) and the shared constraints say that every bundle of work is routed somewhere. The coordinator posts a price per bundle, and sites answer with plans from their own LP.</p>
@@ -493,7 +494,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <div class="eq">$$\min_{\phi,\ x_1,\dots,x_N}\ \sum_{i=1}^N J_i(x_i) \quad\text{s.t.}\quad x_i \in X_i(\phi_i)\ \ \forall i, \qquad \sum_{i=1}^N \phi_{i,b} = 1\ \ \forall b \quad (\lambda_b)$$</div>
   <dl class="symbols">
     <dt>\(x_i\)</dt><dd>site \(i\)'s whole plan: every variable of its LP (job starts \(x_{c,s}\), load, energy, battery, overflow).</dd>
-    <dt>\(J_i(x_i)\)</dt><dd>cost of that plan: forecast CO₂ of site \(i\) over the window, plus lateness and overflow penalties (Section 5.2).</dd>
+    <dt>\(J_i(x_i)\)</dt><dd>cost of that plan: forecast CO₂ of site \(i\) over the window, plus lateness and overflow penalties (<a href="#site-lp">Section 5.2</a>).</dd>
     <dt>\(\phi_{i,b}\)</dt><dd>share of bundle \(b\) routed to site \(i\), in \([0, 1]\); \(\phi_i = (\phi_{i,1}, \dots, \phi_{i,B})\).</dd>
     <dt>\(X_i(\phi_i)\)</dt><dd>plans site \(i\) can follow when it takes the shares \(\phi_i\): the constraints of its LP, with \(\phi_i\) on the right-hand side.</dd>
     <dt>\(\sum_i \phi_{i,b} = 1\)</dt><dd>the only constraint linking sites: each bundle is routed in full. \(\lambda_b\) is its dual variable, the price of bundle \(b\).</dd>
@@ -658,7 +659,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <h2><span class="num-h">7</span>Evaluation protocol</h2>
   <div class="prose">
     <ul>
-      <li>Grids of 5, 20, 50, 100 and 500 datacenters over the 15 regions (Section 3); 1-day episodes in July 2023; seeds 1–3; mean utilization 50%. Every planner sees the same jobs, CI and weather for a given seed.</li>
+      <li>Grids of 5, 20, 50, 100 and 500 datacenters over the 15 regions (<a href="#data">Section 3</a>); 1-day episodes in July 2023; seeds 1–3; mean utilization 50%. Every planner sees the same jobs, CI and weather for a given seed.</li>
       <li>Metrics: total CO₂ over the grid and unfinished tasks (work not done by its deadline), as changes relative to the origin baseline; decision time per step.</li>
       <li>Small case: 20 datacenters. Large case: 500 datacenters.</li>
     </ul>
@@ -736,12 +737,12 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
 <section class="chapter" id="references">
   <h2>References</h2>
   <ol class="refs">
-    <li>A. Naug, A. Guillen, R. Luna, V. Gundecha, et al. <i>SustainDC: Benchmarking for Sustainable Data Center Control.</i> NeurIPS 2024 Datasets and Benchmarks. <a href="https://github.com/HewlettPackard/dc-rl">github.com/HewlettPackard/dc-rl</a></li>
-    <li>Y. Zhong, J. G. Kuba, X. Feng, S. Hu, J. Ji, Y. Yang. <i>Heterogeneous-Agent Reinforcement Learning.</i> JMLR 25, 2024.</li>
-    <li>Hewlett Packard Enterprise. <i>DCcluster-Opt</i> (sustain-cluster): geo-distributed datacenter scheduling benchmark and data. <a href="https://github.com/HewlettPackard/sustain-cluster">github.com/HewlettPackard/sustain-cluster</a></li>
-    <li>G. B. Dantzig, P. Wolfe. <i>Decomposition Principle for Linear Programs.</i> Operations Research 8(1), 1960.</li>
-    <li>U.S. Department of Energy. <i>EnergyPlus Engineering Reference</i>: Chiller:Electric.</li>
-    <li>Q. Weng et al. <i>MLaaS in the Wild: Workload Analysis and Scheduling in Large-Scale Heterogeneous GPU Clusters.</i> NSDI 2022.</li>
+    <li id="ref-1">A. Naug, A. Guillen, R. Luna, V. Gundecha, et al. <i>SustainDC: Benchmarking for Sustainable Data Center Control.</i> NeurIPS 2024 Datasets and Benchmarks. <a href="https://github.com/HewlettPackard/dc-rl">github.com/HewlettPackard/dc-rl</a></li>
+    <li id="ref-2">Y. Zhong, J. G. Kuba, X. Feng, S. Hu, J. Ji, Y. Yang. <i>Heterogeneous-Agent Reinforcement Learning.</i> JMLR 25, 2024.</li>
+    <li id="ref-3">Hewlett Packard Enterprise. <i>DCcluster-Opt</i> (sustain-cluster): geo-distributed datacenter scheduling benchmark and data. <a href="https://github.com/HewlettPackard/sustain-cluster">github.com/HewlettPackard/sustain-cluster</a></li>
+    <li id="ref-4">G. B. Dantzig, P. Wolfe. <i>Decomposition Principle for Linear Programs.</i> Operations Research 8(1), 1960.</li>
+    <li id="ref-5">U.S. Department of Energy. <i>EnergyPlus Engineering Reference</i>: Chiller:Electric.</li>
+    <li id="ref-6">Q. Weng et al. <i>MLaaS in the Wild: Workload Analysis and Scheduling in Large-Scale Heterogeneous GPU Clusters.</i> NSDI 2022.</li>
   </ol>
   <footer class="page-foot">
     <p>Nothing on this page is simulated in your browser: the dual walkthrough replays a run precomputed with <code>dual-engine.js</code>, and Figure 1 is from the repository's data. The page is static (<code>docs/project/</code>) and needs no build step.</p>
