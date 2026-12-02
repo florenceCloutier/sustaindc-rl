@@ -30,7 +30,7 @@ from geo_ppo_planner import _ForecastLoop
 def load_model(run_dir, device='cpu', name='best.pt'):
     cfg = json.load(open(os.path.join(run_dir, 'config.json')))
     a = cfg['args']
-    model = EdgeDiffusionGNN(JOB_FEATS, SITE_FEATS, EDGE_FEATS, a['hidden'], a['layers'])
+    model = EdgeDiffusionGNN(JOB_FEATS, SITE_FEATS, EDGE_FEATS, a['hidden'], a['layers'], agg=a.get('agg', 'sum'))
     state = torch.load(os.path.join(run_dir, name), map_location=device)
     model.load_state_dict(state.get('model', state) if isinstance(state, dict) and 'model' in state else state)
     return model.to(device).eval(), cfg
