@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Carbon-Aware Datacenter Routing</title>
-<meta name="description" content="Carbon-aware routing across data centers, at scale: price-coordinated (Dantzig-Wolfe) routing of GPU jobs over a grid of up to 500 datacenters, with a planning LP at every site, built on SustainDC.">
+<meta name="description" content="Carbon-aware routing across data centers, at scale: price-coordinated (Dantzig-Wolfe) and learned (graph diffusion) routing of GPU jobs over a grid of up to 500 datacenters, with a planning LP at every site, built on SustainDC.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Source+Code+Pro:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
@@ -295,6 +295,8 @@ dl.symbols dt { color: var(--accent-dark); }
         <li><a href="#site-lp">One site: the LP</a></li>
         <li><a href="#dual">Routing: dual</a></li>
         <li><a href="#dual-demo">Dual, step by step</a></li>
+        <li><a href="#diffusion">Routing: diffusion</a></li>
+        <li><a href="#diffusion-demo">Diffusion, step by step</a></li>
         <li><a href="#forecasts">Forecasts</a></li>
       </ol>
     </li>
@@ -310,9 +312,9 @@ dl.symbols dt { color: var(--accent-dark); }
 
 <!-- ============================================================ HERO -->
 <section class="hero">
-  <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from real-time measurements and forecasts, <b>where</b> each new job goes and <b>when</b> each site (datacenter) starts its jobs, uses its battery and sets its cooling. Our planner, <b>dual</b>, reaches the plan of one central optimization while each site only ever solves its own small problem, so it keeps to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
+  <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from real-time measurements and forecasts, <b>where</b> each new job goes and <b>when</b> each site (datacenter) starts its jobs, uses its battery and sets its cooling. We propose two routers. <b>Dual</b> reaches the plan of one central optimization while each site only ever solves its own small problem. The <b>diffusion router</b> learns to imitate a central planner that is too large to run beyond a few sites, and routes a step's jobs in one pass of a graph network. Both keep to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
   <div class="facts">
-    <div><b>Routing (stage 1)</b><span>dual: Dantzig–Wolfe price coordination. Sites answer posted prices with plans until no site can improve.</span></div>
+    <div><b>Routing (stage 1)</b><span>Two methods. <b>Dual</b>: Dantzig–Wolfe price coordination; sites answer posted prices with plans until no site can improve. <b>Diffusion router</b>: a graph diffusion model trained on the per-job joint LP's routings; one or two denoising passes, then a greedy decoder.</span></div>
     <div><b>Execution (stage 2)</b><span>Each site re-solves its own planning LP every step: job starts, battery, cooling setpoint. All sites in parallel.</span></div>
     <div><b>Simulator</b><span>SustainDC (IT, cooling and battery physics), extended to grids of datacenters and real GPU jobs with deadlines.</span></div>
     <div><b>Goal</b><span>Minimize the grid's total CO₂ while finishing every job before its deadline, deciding within each 15-minute step.</span></div>
@@ -361,8 +363,8 @@ dl.symbols dt { color: var(--accent-dark); }
         <tr><td>Battery</td><td>Lithium-ion (LFP) model rated by duration: one power limit for charge and discharge, 95% one-way efficiencies, 5–95% usable window, charging taper above 90%, discharge capped at the datacenter load.</td></tr>
         <tr><td>Grid simulator</td><td><code>GeoJobsDC</code>: N full SustainDC sites on a common clock, each in its own time zone. Real jobs with power, duration and deadline are routed to per-site queues and run non-preemptively; each site's utilization is the sum of its running jobs.</td></tr>
         <tr><td>Data import</td><td>DCcluster-Opt's CI, weather and job trace converted to SustainDC's formats; scenario generator for 5 to 500 sites with varied capacity, cooling plant and battery.</td></tr>
-        <tr><td>Forecasters</td><td>Quantile-regression forecasters for CI (per region) and for job arrivals, trained on data held out from the evaluation (<a href="#forecasts">Section 5.5</a>).</td></tr>
-        <tr><td>Planners and bounds</td><td>The two-stage planners of <a href="#method">Section 5</a> and their baselines, an exact MILP for tiny instances and a perfect-foresight LP lower bound.</td></tr>
+        <tr><td>Forecasters</td><td>Quantile-regression forecasters for CI (per region) and for job arrivals, trained on data held out from the evaluation (<a href="#forecasts">Section 5.7</a>).</td></tr>
+        <tr><td>Planners and bounds</td><td>The two-stage planners of <a href="#method">Section 5</a> (dual and the diffusion router) and their baselines, an exact MILP for tiny instances and a perfect-foresight LP lower bound.</td></tr>
       </tbody>
     </table>
   </div>
@@ -372,7 +374,7 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="chapter" id="data">
   <h2><span class="num-h">3</span>Data</h2>
   <div class="prose">
-    <p>Everything the planner does not decide comes from real series. The planner never sees their future except through the forecasters of <a href="#forecasts">Section 5.5</a>.</p>
+    <p>Everything the planner does not decide comes from real series. The planner never sees their future except through the forecasters of <a href="#forecasts">Section 5.7</a>.</p>
   </div>
   <div class="table-wrap">
     <table class="data">
@@ -433,16 +435,17 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
   <h2><span class="num-h">5</span>Method</h2>
   <div class="prose">
     <p>We split each decision in two stages. <b>Stage 1 (routing)</b> needs a view of the whole grid, but only coarsely: how much each site would charge, in CO₂, for more work of each kind. <b>Stage 2 (execution)</b> needs one site's full state and physics, and nothing about the other sites. Both stages use the same model of a site, a planning LP (<a href="#site-lp">Section 5.2</a>), so they agree on what work costs where.</p>
+    <p>We propose two stage-1 routers, both followed by the same stage 2: <b>dual</b> (<a href="#dual">Section 5.3</a>), which coordinates the site LPs by prices, and the <b>diffusion router</b> (<a href="#diffusion">Section 5.5</a>), which learns to route from a central planner's decisions.</p>
   </div>
 
   <h3 id="architecture">5.1 Architecture</h3>
   <figure class="card">
     <div class="scroll-x"><svg id="archFig" viewBox="0 0 960 430" style="min-width:680px" role="img" aria-label="Architecture: the dual coordinator posts prices to sites, sites answer with plans from their own LP; each site then executes its own plan"></svg></div>
-    <figcaption><b>Figure 2. Two stages, one model per site.</b> Every 15 minutes the coordinator (dual) prices this step's new jobs and the forecast work of the next 12 h; each site answers with the plan it would follow at those prices, from its own planning LP and forecasts, until no site can improve. The resulting shares route the new jobs. Each site then re-solves its own LP and executes its first step: which queued jobs to start, the battery action and the setpoint.</figcaption>
+    <figcaption><b>Figure 2. Two stages, one model per site.</b> Every 15 minutes the coordinator (dual) prices this step's new jobs and the forecast work of the next 12 h; each site answers with the plan it would follow at those prices, from its own planning LP and forecasts, until no site can improve. The resulting shares route the new jobs. (With the diffusion router, this exchange is replaced by one pass of the network over the step's jobs and sites.) Each site then re-solves its own LP and executes its first step: which queued jobs to start, the battery action and the setpoint.</figcaption>
   </figure>
   <figure class="card">
     <div class="scroll-x"><svg id="cadenceFig" viewBox="0 0 960 250" style="min-width:680px" role="img" aria-label="Timing of coordination, routing and site execution over two hours"></svg></div>
-    <figcaption><b>Figure 3. Cadence.</b> Every step: the step's arrivals are priced together with the forecast work of the next 12 h (rounds of prices and plans, warm-started from the previous step's prices), routed by the resulting shares, and each site plans the next 24 h and executes one step.</figcaption>
+    <figcaption><b>Figure 3. Cadence</b> (with dual). Every step: the step's arrivals are priced together with the forecast work of the next 12 h (rounds of prices and plans, warm-started from the previous step's prices), routed by the resulting shares, and each site plans the next 24 h and executes one step.</figcaption>
   </figure>
 
   <!-- ---------------- SITE LP ---------------- -->
@@ -605,8 +608,95 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
 <p class="demo-note">A toy instance: three sites, two bundles, linear costs with a cooling surcharge above each site's clean capacity. In SustainDC each site's answer is a full planning LP over the window (queues, deadlines, battery, carbon forecast), but the exchange is the same. The run was precomputed offline with <a href="dual-engine.js">dual-engine.js</a> (which follows <code>DualPolicy.coordinate</code> in <code>geo_dual.py</code>) and is replayed here; nothing is solved in your browser.</p>
 </div>
 
+  <!-- ---------------- DIFFUSION ROUTER ---------------- -->
+  <h3 id="diffusion">5.5 Routing: the diffusion router</h3>
+  <div class="prose">
+    <p>Our second router learns to route. Its teacher is <i>MPC, unbundled</i>: the joint LP of <a href="#dual">Section 5.3</a> with one item per job instead of bundles, the most detailed of our central planners. Its size grows with jobs × sites and it runs out of memory beyond a handful of sites. We run it on small training grids, record its routing at every step, and train a graph diffusion model to reproduce it. At test time the model routes a step's jobs in one or two forward passes, on grids up to 500 sites.</p>
+    <p>The approach is not ours. <b>DIFUSCO</b> <a href="#ref-7" class="cite">[7]</a> solves combinatorial problems (travelling salesman, independent sets) with a diffusion model over the problem's binary variables, using a graph neural network as the denoiser. <b>T2T</b> <a href="#ref-8" class="cite">[8]</a> adds a cost-guided search at test time, <b>Fast T2T</b> <a href="#ref-9" class="cite">[9]</a> trains the denoiser so that one or two steps are enough, and <b>CADO</b> <a href="#ref-10" class="cite">[10]</a> fine-tunes it with reinforcement learning on the true cost instead of the teacher's labels. We reimplemented these methods for our problem: jobs and sites instead of cities, and our routing cost instead of tour length.</p>
+  </div>
+  <div class="callout">
+    <p>Dual reaches the routing of its joint LP exactly, by solving every site's LP several times per step. The diffusion router only approximates its teacher's routing, but needs no LP in stage 1 at all: one network pass and a greedy decoder. Both hand their routing to the same stage 2.</p>
+  </div>
+  <div class="prose">
+    <h4>The step as a graph</h4>
+    <p>Every step with arrivals becomes a bipartite graph \(G_t = (\mathcal J_t \cup \mathcal S,\ \mathcal E_t)\): this step's new jobs \(\mathcal J_t\) on one side, the sites \(\mathcal S\) on the other. An edge \((j,i)\) means job \(j\) may go to site \(i\): it fits there at its latest start, with every job already queued at that site also at its latest start (the planners' admission test). Rigid (latency-bound) jobs only get the edge to their origin, and a job that fits nowhere keeps every edge. On large grids each job keeps only its \(k\) sites with the lowest estimated CO₂ (top-\(k\) pruning, needed at 50 and 500 sites). A routing is one selected edge per job:</p>
+  </div>
+  <div class="eq">$$x \in \{0,1\}^{\mathcal E_t}, \qquad \sum_{i:\,(j,i)\in\mathcal E_t} x_{ji} = 1 \quad \forall j \in \mathcal J_t$$</div>
+  <dl class="symbols">
+    <dt>job features</dt><dd>power, duration, slack, rigid flag, share of sites admitting it.</dd>
+    <dt>site features</dt><dd>capacity, cooling plant, battery size and charge, setpoint, local hour, queue; then, hourly over the next 12 h: free capacity, CI forecast (three quantiles), and the slope of its energy lines.</dd>
+    <dt>edge features</dt><dd>the job's size at that site, whether the site is its origin, whether it was admitted, and the job's estimated marginal CO₂ there if started now and at its best start within its slack.</dd>
+  </dl>
+  <div class="prose">
+    <h4>Diffusion over the edges</h4>
+    <p>Each edge is a binary variable. The forward process flips it with a small probability at every step, until after \(T = 1000\) steps the routing is pure noise:</p>
+  </div>
+  <div class="eq">$$q(x_t \mid x_{t-1}) = x_{t-1} Q_t, \quad Q_t = \begin{pmatrix} 1-\beta_t & \beta_t \\ \beta_t & 1-\beta_t \end{pmatrix}, \qquad q(x_t \mid x_0) = x_0\, \bar Q_t,\ \ \bar Q_t = Q_1 \cdots Q_t$$</div>
+  <div class="eq-note">\(x_0\) is a clean routing, \(x_t\) the same routing after \(t\) noise steps (each edge one-hot over \(\{0,1\}\)), \(\beta_t\) rises linearly from \(10^{-4}\) to \(0.02\). The denoiser \(f_\theta(x_t, t, G_t)\) predicts, for every edge, the probability that it belongs to the clean routing.</div>
+  <div class="prose">
+    <p>The denoiser is the anisotropic graph network of DIFUSCO (12 layers, width 256), with job and site nodes \(h\) and edge states \(e\) updated together. Edge gates decide how much each neighbour counts:</p>
+  </div>
+  <div class="eq">$$\hat e_{ji} = A h_j + B h_i + C e_{ji}, \qquad h_j \leftarrow h_j + \mathrm{ReLU}\Big(\mathrm{LN}\big(U h_j + \textstyle\sum_{i} \sigma(\hat e_{ji}) \odot V h_i\big)\Big), \qquad e_{ji} \leftarrow e_{ji} + \mathrm{MLP}\big(\mathrm{ReLU}(\mathrm{LN}(\hat e_{ji})) + \tau(t)\big)$$</div>
+  <div class="eq-note">Messages go both ways along each edge; \(\sigma\) is the sigmoid, LN layer normalization, \(\tau(t)\) an embedding of the noise level. The last layer's edge states give two logits per edge.</div>
+  <div class="prose">
+    <h4>Training: imitate the teacher</h4>
+    <p>Fast T2T's consistency loss trains \(f_\theta\) to recover the teacher's routing \(x_0\) from any noise level in one step, and from two noise levels of the same sample:</p>
+  </div>
+  <div class="eq">$$\mathcal L(\theta) = \mathbb E_{t,\,x_0}\Big[\mathrm{CE}\big(f_\theta(x_t, t),\ x_0\big) + \mathrm{CE}\big(f_\theta(x_{t'}, t'),\ x_0\big)\Big], \qquad t \sim \mathcal U\{1..T\},\ \ t' = \lfloor t/2 \rfloor$$</div>
+  <div class="prose">
+  <ul>
+    <li><b>Labels.</b> <i>MPC, unbundled</i> drives 1-day training episodes on four 5-site grids (5 MW each) that together cover all 15 regions. Each step with arrivals gives one graph and the teacher's routing. Steps where the teacher hit its time limit are dropped.</li>
+    <li><b>No leakage.</b> Training days never overlap the evaluation days, nor the days of the job trace those episodes use. Labels use the same forecasts as at test time, never the true future.</li>
+    <li><b>Model selection.</b> The checkpoint kept is the one whose decoded routings cost least on held-out training episodes, not the one with the lowest loss.</li>
+  </ul>
+  </div>
+  <div class="prose">
+    <h4>Inference and decoding</h4>
+    <p>Start from noise, \(x_T \sim \mathrm{Bernoulli}(\tfrac12)\) on every edge, and apply the denoiser once (or twice, re-noising in between). Its output is a <b>heatmap</b> \(p_{ji}\), a score per edge. A deterministic decoder turns it into a routing that respects capacity: jobs in order of latest start, each to its highest-scoring site where it still fits, counting the jobs already placed this step:</p>
+  </div>
+  <div class="eq">$$i(j) = \arg\max_{i:\,(j,i)\in\mathcal E_t,\ \ \mathrm{peak}_i(j) + s_{ji} \,\le\, 1} p_{ji}$$</div>
+  <div class="eq-note">\(s_{ji}\): job \(j\)'s size at site \(i\) (share of its capacity); \(\mathrm{peak}_i(j)\): site \(i\)'s peak load over \(j\)'s run if \(j\) starts at its latest start, with every queued job also at its latest start. A job that fits nowhere goes to the site that overflows least. With the merit rule's scores this decoder is exactly the merit router, so the network only changes the preferences.</div>
+  <div class="prose">
+    <p><b>Cost-guided rewrite</b> (optional, from T2T and Fast T2T). Re-noise the decoded routing \(x^*\) to \(t_r = 0.2\,T\), take a gradient step that trades staying close to \(x^*\) against an estimate of CO₂, denoise and decode again, and keep the new routing only if a fast evaluator finds it cheaper:</p>
+  </div>
+  <div class="eq">$$\ell(x_{t_r}) = c_1\, \mathrm{CE}\big(f_\theta(x_{t_r}, t_r),\ x^*\big) + c_2 \sum_{(j,i)} \frac{p_{ji}}{\sum_{k} p_{jk}}\, \hat c_{ji}, \qquad c_1 = c_2 = 50$$</div>
+  <div class="eq-note">\(\hat c_{ji}\): estimated marginal CO₂ of job \(j\) at site \(i\) at its best start (kg). The evaluator costs a routing offline over the window: CO₂ under a simple start rule (earliest deadline first, idle battery, best setpoint) plus a penalty per late load-step.</div>
+  <div class="prose">
+    <h4>Fine-tuning on cost (CADO)</h4>
+    <p>Imitation is capped by the teacher, and the teacher's per-step routing is not always the cheapest once the rest of the episode plays out. CADO treats the denoising steps as a policy and fine-tunes it with REINFORCE on a reward centred on the teacher's cost:</p>
+  </div>
+  <div class="eq">$$R = -\Big(C\big(\mathrm{decode}(x_0)\big) - C\big(x_0^{\mathrm{teacher}}\big)\Big), \qquad \nabla_\theta J = \mathbb E\Big[R \sum_{\text{steps}} \sum_{(j,i)} \nabla_\theta \log p_\theta(x_{ji})\Big]$$</div>
+  <div class="eq-note">\(C\): the evaluator's cost. Rewards are normalized over each batch. Only small low-rank adapters (LoRA, rank 2) on the early layers and the full last layer are trained, so the model stays close to its supervised start.</div>
+
+  <!-- ---------------- DIFFUSION DEMO ---------------- -->
+  <h3 id="diffusion-demo">5.6 Diffusion router, step by step</h3>
+  <div class="prose">
+    <p>One routing step on a toy instance: six new jobs and three sites. Step through it with the buttons or the ← → keys. The heatmap values are illustrative, chosen by hand to show the mechanics. They are not the output of a trained model; the decoding that follows from them is computed exactly as <code>diffusion/decode.py</code> does.</p>
+  </div>
+<div class="demo" id="diffDemo">
+  <div class="legend">
+    <span><i class="sw" style="background:var(--muted)"></i>Admitted edge</span>
+    <span><i class="sw" style="background:var(--price)"></i>Heatmap score (thicker = higher)</span>
+    <span><i class="sw" style="background:var(--ok)"></i>Routed</span>
+    <span><i class="sw" style="background:var(--urgent)"></i>Does not fit</span>
+  </div>
+  <section class="stage" aria-label="Diffusion router walkthrough">
+    <div class="diagram">
+      <div class="diagram-scroll"><svg id="diffStage" viewBox="0 0 960 440" role="img" aria-label="Jobs on the left, sites on the right, with the edges the diffusion router scores and the routing it decodes"></svg></div>
+      <div class="controls">
+        <button type="button" data-dnav="back" aria-label="Previous step">← Back</button>
+        <button type="button" class="primary" data-dnav="next" aria-label="Next step">Next →</button>
+        <button type="button" data-dnav="restart">Restart</button>
+        <span class="step-label" data-dnav-label></span>
+      </div>
+    </div>
+    <article class="narration" id="diffNarration" aria-live="polite"></article>
+  </section>
+  <p class="demo-note">A toy instance. Loads are in units of capacity at each job's latest start (the admission profile). In SustainDC the graph has the features listed in <a href="#diffusion">Section 5.5</a> and is scored by the trained network; jobs have a size per site, and steps can carry thousands of jobs.</p>
+</div>
+
   <!-- ---------------- FORECASTS ---------------- -->
-  <h3 id="forecasts">5.5 Forecasts</h3>
+  <h3 id="forecasts">5.7 Forecasts</h3>
   <div class="prose">
     <p>Both stages plan on real-time measurements and forecasts: the current step's CI and weather are measured, and no future CI, weather or arrival is read from the simulator. Each forecaster reads the series up to the current step.</p>
   </div>
@@ -639,6 +729,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
+        <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; optional CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
       </tbody>
@@ -648,8 +739,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <h3>Other approaches we explored</h3>
     <ul>
       <li><b>Regional MPC:</b> the joint LP over the 15 regions instead of the sites (a region's sites pooled into one), shares split among its sites by capacity. Its size does not grow with \(N\), but it ignores packing and differences between sites of a region.</li>
-      <li><b>Deep RL router (PPO):</b> a centralized policy choosing a site per job; its observation grows with \(N\) × horizon and it needs retraining for each grid.</li>
-      <li><b>Single-site control:</b> MARL (HAPPO, via HARL), single-agent PPO, and sampling-based MPC over SustainDC's discrete joint actions (cross-entropy method, <code>mpc_joint</code>; MPPI). These control one datacenter's load shifting, cooling and battery and are not used in the grid planners.</li>
+      <li><b>Single-site control:</b> MARL (HAPPO, via HARL) and sampling-based MPC over SustainDC's discrete joint actions (cross-entropy method, <code>mpc_joint</code>; MPPI). These control one datacenter's load shifting, cooling and battery and are not used in the grid planners.</li>
     </ul>
   </div>
 </section>
@@ -660,6 +750,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <div class="prose">
     <ul>
       <li>Grids of 5, 20, 50, 100 and 500 datacenters over the 15 regions (<a href="#data">Section 3</a>); 1-day episodes in July 2023; seeds 1–3; mean utilization 50%. Every planner sees the same jobs, CI and weather for a given seed.</li>
+      <li>The diffusion router is trained on separate 5-site grids and days (<a href="#diffusion">Section 5.5</a>); it is evaluated on the same episodes as every other planner, never trained on them.</li>
       <li>Metrics: total CO₂ over the grid and unfinished tasks (work not done by its deadline), as changes relative to the origin baseline; decision time per step.</li>
       <li>Small case: 20 datacenters. Large case: 500 datacenters.</li>
     </ul>
@@ -682,6 +773,8 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td></tr>
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">× time limit</td><td class="tbd">—</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
+        <tr class="ours"><td>Diffusion router (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
+        <tr class="ours"><td>Diffusion router, CADO (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>Merit</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
       </tbody>
     </table>
@@ -696,6 +789,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr class="ours"><td>Dual, bundled per class, 1 core (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr class="ours"><td>Dual, bundled per class, one core per site, computed (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
+        <tr class="ours"><td>Diffusion router (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
       </tbody>
     </table>
   </div>
@@ -727,6 +821,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <div class="prose">
     <ul>
       <li><b>Fluid planning, whole jobs.</b> The site LPs treat job classes as divisible; execution rounds them to whole jobs, so a site can end slightly over or under its target.</li>
+      <li><b>A learned router is only as good as its teacher and its training grids.</b> The diffusion router imitates a per-job joint LP that only runs on small grids, so it is trained on 5-site grids and applied to grids of up to 500 sites; whether it generalizes rests on the graph network, with top-\(k\) pruning on the large grids.</li>
       <li><b>Migration is free.</b> No transfer energy, latency or data-gravity cost when a job runs away from its origin.</li>
       <li><b>Workload realism.</b> One GPU trace, whose 7-week block is replicated to fill the grid; forecasts are evaluated on held-out days of it.</li>
     </ul>
@@ -743,9 +838,13 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <li id="ref-4">G. B. Dantzig, P. Wolfe. <i>Decomposition Principle for Linear Programs.</i> Operations Research 8(1), 1960.</li>
     <li id="ref-5">U.S. Department of Energy. <i>EnergyPlus Engineering Reference</i>: Chiller:Electric.</li>
     <li id="ref-6">Q. Weng et al. <i>MLaaS in the Wild: Workload Analysis and Scheduling in Large-Scale Heterogeneous GPU Clusters.</i> NSDI 2022.</li>
+    <li id="ref-7">Z. Sun, Y. Yang. <i>DIFUSCO: Graph-based Diffusion Solvers for Combinatorial Optimization.</i> NeurIPS 2023.</li>
+    <li id="ref-8">Y. Li, J. Guo, R. Wang, J. Yan. <i>T2T: From Distribution Learning in Training to Gradient Search in Testing for Combinatorial Optimization.</i> NeurIPS 2023.</li>
+    <li id="ref-9">Y. Li, J. Guo, R. Wang, H. Zha, J. Yan. <i>Fast T2T: Optimization Consistency Speeds Up Diffusion-Based Training-to-Testing Solving for Combinatorial Optimization.</i> NeurIPS 2024.</li>
+    <li id="ref-10">Song et al. <i>CADO: From Imitation to Cost Minimization for Heatmap-based Solvers in Combinatorial Optimization.</i> TMLR 2026. arXiv:2602.08210.</li>
   </ol>
   <footer class="page-foot">
-    <p>Nothing on this page is simulated in your browser: the dual walkthrough replays a run precomputed with <code>dual-engine.js</code>, and Figure 1 is from the repository's data. The page is static (<code>docs/project/</code>) and needs no build step.</p>
+    <p>Nothing on this page is simulated in your browser: the dual walkthrough replays a run precomputed with <code>dual-engine.js</code>, the diffusion walkthrough decodes a fixed, illustrative heatmap, and Figure 1 is from the repository's data. The page is static (<code>docs/project/</code>) and needs no build step.</p>
   </footer>
 </section>
 
@@ -1538,6 +1637,177 @@ document.addEventListener('DOMContentLoaded', () => {
   rebuild();
   const hashStep = /^#step-(\d+)$/.exec(location.hash);
   if (hashStep) go(+hashStep[1], false);
+})();
+
+/* ===================================================================== diffusion router walkthrough */
+(function diffusionDemo() {
+  const svg = document.getElementById('diffStage');
+  const N = document.getElementById('diffNarration');
+  const box = document.getElementById('diffDemo');
+  if (!svg) return;
+  // Toy instance (hand-chosen). cap and loads in capacity units at each job's latest start; q = already queued.
+  const SITES = [
+    { name: 'Hydro North', cap: 4, q: 2 },
+    { name: 'Solar Valley', cap: 5, q: 1 },
+    { name: 'Gas Coast', cap: 5, q: 0 },
+  ];
+  // p: illustrative heatmap per site; null = no edge (not admitted at the start of the step, or rigid job).
+  const JOBS = [
+    { id: 'J1', size: 1, ls: '0:30', rigid: true, origin: 2, p: [null, null, 0.97] },
+    { id: 'J2', size: 2, ls: '1:00', p: [0.82, 0.15, 0.03] },
+    { id: 'J3', size: 1, ls: '1:30', p: [0.61, 0.36, 0.03] },
+    { id: 'J4', size: 3, ls: '2:00', p: [null, 0.42, 0.58] },
+    { id: 'J5', size: 1, ls: '3:00', p: [0.08, 0.88, 0.04] },
+    { id: 'J6', size: 1, ls: '4:00', p: [0.20, 0.55, 0.25] },
+  ];
+  const NOISE = [[0, 0, 1], [1, 0, 1], [0, 1, 0], [0, 1, 1], [1, 1, 0], [0, 0, 1]];
+  const fmt = v => v.toFixed(2);
+
+  // decode.py's rule: latest-start order, rigid to origin, else highest score among edges where the job still fits.
+  const load = SITES.map(s => s.q), loads = [load.slice()], dec = [];
+  JOBS.forEach(j => {
+    const cand = j.p.map((p, i) => (p == null ? null : { i, p, fits: load[i] + j.size <= SITES[i].cap })).filter(Boolean);
+    let i, why;
+    if (j.rigid) { i = j.origin; why = 'rigid'; }
+    else {
+      const fit = cand.filter(c => c.fits).sort((a, b) => b.p - a.p || a.i - b.i);
+      const top = cand.slice().sort((a, b) => b.p - a.p || a.i - b.i)[0];
+      if (fit.length) { i = fit[0].i; why = top.i === i ? 'top' : 'skip'; }
+      else { i = load.map((l, k) => l + j.size - SITES[k].cap).reduce((b, v, k, a) => (v < a[b] ? k : b), 0); why = 'overflow'; }
+    }
+    dec.push({ i, why, cand, before: load.slice() });
+    load[i] += j.size;
+    loads.push(load.slice());
+  });
+
+  const steps = [{ type: 'instance' }, { type: 'noise' }, { type: 'heat' }]
+    .concat(JOBS.map((_, k) => ({ type: 'decode', k })), [{ type: 'done' }]);
+  let step = 0;
+
+  const W = 960, JX = 40, JW = 190, JH = 44, SX = 640, SW = 260, SH = 104;
+  const jy = k => 22 + k * 68;
+  const sy = i => 30 + i * 140;
+  const jAnchor = k => [JX + JW, jy(k) + JH / 2];
+  const sAnchor = i => [SX, sy(i) + SH / 2];
+
+  function render() {
+    clearNode(svg);
+    const st = steps[step];
+    const decoded = st.type === 'decode' ? st.k : st.type === 'done' ? JOBS.length : 0;
+    const L = loads[decoded];
+    const heat = st.type === 'heat' || st.type === 'decode';
+
+    // edges
+    JOBS.forEach((j, k) => j.p.forEach((p, i) => {
+      if (p == null) return;
+      const [x1, y1] = jAnchor(k), [x2, y2] = sAnchor(i);
+      const routed = k < decoded && dec[k].i === i;
+      const cur = st.type === 'decode' && st.k === k;
+      const a = { x1, y1, x2, y2, 'stroke-linecap': 'round' };
+      if (st.type === 'instance') Object.assign(a, { stroke: 'var(--muted)', 'stroke-width': 1.5, 'stroke-opacity': 0.55 });
+      else if (st.type === 'noise') Object.assign(a, NOISE[k][i]
+        ? { stroke: 'var(--ink)', 'stroke-width': 2.2, 'stroke-opacity': 0.75 }
+        : { stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-opacity': 0.35, 'stroke-dasharray': '4 4' });
+      else if (st.type === 'done' || k < decoded) Object.assign(a, routed
+        ? { stroke: 'var(--ok)', 'stroke-width': 4 }
+        : { stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-opacity': 0.12 });
+      else {
+        const fits = cur ? dec[k].cand.find(c => c.i === i).fits : true;
+        Object.assign(a, { stroke: fits ? 'var(--price)' : 'var(--urgent)', 'stroke-width': 1 + 7 * p,
+          'stroke-opacity': cur ? 0.35 + 0.65 * p : (st.type === 'heat' ? 0.15 + 0.75 * p : 0.12 + 0.3 * p) });
+        if (cur && !fits) a['stroke-dasharray'] = '6 5';
+      }
+      el('line', a, svg);
+      if ((st.type === 'heat' && !j.rigid) || (cur && !j.rigid)) {
+        const tx = x1 + (x2 - x1) * 0.2, ty = y1 + (y2 - y1) * 0.2;
+        el('text', { x: tx + 4, y: ty - 4, class: 't-mono', 'font-size': 11, fill: 'var(--ink)', 'fill-opacity': cur || st.type === 'heat' ? 1 : 0.5 }, svg, fmt(p));
+      }
+    }));
+
+    // jobs
+    JOBS.forEach((j, k) => {
+      const cur = st.type === 'decode' && st.k === k;
+      const y = jy(k);
+      el('rect', { x: JX, y, width: JW, height: JH, rx: 3, fill: 'var(--surface)', stroke: cur ? 'var(--accent)' : 'var(--line)', 'stroke-width': cur ? 2.5 : 1 }, svg);
+      el('text', { x: JX + 12, y: y + 19, class: 't-display', 'font-size': 14, fill: 'var(--ink)' }, svg, j.id + (j.rigid ? ' · rigid' : ''));
+      el('text', { x: JX + 12, y: y + 35, class: 't-mono', 'font-size': 11, fill: 'var(--muted)' }, svg, `size ${j.size} · latest start ${j.ls}`);
+      if (k < decoded) el('text', { x: JX + JW - 10, y: y + 19, 'text-anchor': 'end', class: 't-body', 'font-size': 11.5, fill: 'var(--ok)', 'font-weight': 600 }, svg, '→ ' + SITES[dec[k].i].name.split(' ')[0]);
+    });
+
+    // sites with capacity cells
+    SITES.forEach((s, i) => {
+      const y = sy(i);
+      el('rect', { x: SX, y, width: SW, height: SH, rx: 3, fill: 'var(--surface)', stroke: 'var(--line)' }, svg);
+      el('text', { x: SX + 14, y: y + 24, class: 't-display', 'font-size': 15, fill: 'var(--ink)' }, svg, s.name);
+      el('text', { x: SX + SW - 14, y: y + 24, 'text-anchor': 'end', class: 't-mono', 'font-size': 11.5, fill: 'var(--muted)' }, svg, `${L[i]} / ${s.cap}`);
+      const cw = (SW - 28 - (s.cap - 1) * 4) / s.cap;
+      for (let c = 0; c < s.cap; c++) {
+        const queued = c < s.q, filled = c < L[i];
+        el('rect', { x: SX + 14 + c * (cw + 4), y: y + 40, width: cw, height: 22, rx: 2,
+          fill: queued ? 'var(--muted)' : filled ? 'var(--ok)' : 'var(--sunk)', 'fill-opacity': queued ? 0.45 : 1, stroke: 'var(--line)' }, svg);
+      }
+      const routedHere = JOBS.filter((_, k) => k < decoded && dec[k].i === i).map(j => j.id);
+      el('text', { x: SX + 14, y: y + 86, class: 't-body', 'font-size': 12, fill: 'var(--muted)' }, svg,
+        `queued ${s.q}` + (routedHere.length ? ` · routed now: ${routedHere.join(', ')}` : ''));
+    });
+    el('text', { x: JX, y: 432, class: 't-body', 'font-size': 12, fill: 'var(--muted)' }, svg, 'This step’s new jobs, in latest-start order');
+    el('text', { x: SX, y: 432, class: 't-body', 'font-size': 12, fill: 'var(--muted)' }, svg, 'Sites: load at the latest starts / capacity');
+
+    narrate(st);
+    box.querySelectorAll('[data-dnav="back"]').forEach(b => { b.disabled = step === 0; });
+    box.querySelectorAll('[data-dnav="next"]').forEach(b => { b.disabled = step === steps.length - 1; });
+    box.querySelectorAll('[data-dnav-label]').forEach(l => { l.textContent = `Step ${step + 1} of ${steps.length}`; });
+  }
+
+  function narrate(st) {
+    let eyebrow = 'Diffusion router', title = '', body = [];
+    if (st.type === 'instance') {
+      title = 'This step, as a graph';
+      body.push('Six jobs arrived this step. Each gets an edge to every site where it would fit at its latest start, given the jobs already queued there (grey cells).');
+      body.push('<b>J1</b> is rigid, so it only has the edge to its origin. <b>J4</b> (size 3) has no edge to Hydro North: 2 queued + 3 would exceed its capacity of 4.');
+      body.push('The network’s task is to choose one edge per job.');
+    } else if (st.type === 'noise') {
+      title = 'Start from noise';
+      body.push('Inference starts from a random routing: every edge on or off with probability ½ (solid = on). It means nothing yet; it is the noisy input x<sub>T</sub> the network learned to clean up.');
+    } else if (st.type === 'heat') {
+      title = 'One denoising pass gives a heatmap';
+      body.push('The graph network reads the noisy edges together with the job, site and edge features (CI forecasts, free capacity, energy slopes, estimated CO₂) and outputs, for every edge, the probability that it belongs to the teacher’s routing.');
+      body.push('That is the whole learned part: one forward pass (or two). The scores do not have to respect capacity; the decoder takes care of that.');
+    } else if (st.type === 'decode') {
+      const j = JOBS[st.k], d = dec[st.k], s = d.i, name = SITES[s].name;
+      eyebrow = `Decoding · job ${st.k + 1} of ${JOBS.length}`;
+      title = `${j.id} goes to ${name}`;
+      if (d.why === 'rigid') body.push(`${j.id} is rigid: it stays at its origin, ${name}.`);
+      else {
+        const ranked = d.cand.slice().sort((a, b) => b.p - a.p);
+        body.push(`Jobs are placed in latest-start order. ${j.id} (size ${j.size}) scores ` + ranked.map(c => `${SITES[c.i].name} ${fmt(c.p)}`).join(', ') + '.');
+        if (d.why === 'top') body.push(`Its top site has room (${d.before[s]} + ${j.size} ≤ ${SITES[s].cap}), so it goes there.`);
+        else {
+          const top = ranked[0];
+          body.push(`Its top site, ${SITES[top.i].name}, is full by now (${d.before[top.i]} + ${j.size} > ${SITES[top.i].cap}), counting the jobs placed before it this step. The next best site where it fits is ${name}.`);
+        }
+      }
+      body.push(`Load at ${name}: ${d.before[s]} → ${d.before[s] + j.size} of ${SITES[s].cap}.`);
+    } else {
+      title = 'The routing goes to stage 2';
+      body.push('Every job has a site, and no site is over capacity at the latest starts. Each job joins its site’s queue; from the next step on, the site’s own LP decides when it starts, together with the battery and cooling (Section 5.2).');
+      body.push('Optionally, the router re-noises this routing, takes a gradient step toward lower estimated CO₂, decodes again, and keeps the result only if it is cheaper (cost-guided rewrite).');
+    }
+    N.innerHTML = `<span class="eyebrow">${eyebrow}</span><h2>${title}</h2>${body.map(p => `<p>${p}</p>`).join('')}`;
+  }
+
+  function go(k) { step = Math.max(0, Math.min(steps.length - 1, k)); render(); }
+  box.querySelectorAll('[data-dnav="next"]').forEach(b => b.addEventListener('click', () => go(step + 1)));
+  box.querySelectorAll('[data-dnav="back"]').forEach(b => b.addEventListener('click', () => go(step - 1)));
+  box.querySelectorAll('[data-dnav="restart"]').forEach(b => b.addEventListener('click', () => go(0)));
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea, select')) return;
+    const r = box.getBoundingClientRect();
+    if (!(r.top < innerHeight * 0.6 && r.bottom > innerHeight * 0.4)) return;
+    if (e.key === 'ArrowRight') { go(step + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { go(step - 1); e.preventDefault(); }
+  });
+  render();
 })();
 </script>
 </body>
