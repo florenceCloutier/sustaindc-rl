@@ -233,6 +233,8 @@ dl.symbols dt { color: var(--accent-dark); }
 .demo .panel, .demo .scenario, .demo .legend, .demo .controls { font-family: var(--font-sans); }
 .demo .panel .sub { font-size: 13.5px; color: var(--muted); }
 .demo .panel svg { width: 100%; height: auto; display: block; }
+.demo .stepbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-family: var(--font-sans); }
+.demo .step-label { font: 13px/1.3 var(--font-sans); color: var(--muted); }
 .demo .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
 .demo .chart-legend span { display: inline-flex; gap: 6px; align-items: center; }
 .demo .ln, .ln { width: 18px; height: 0; border-top: 2.5px solid; display: inline-block; }
@@ -286,7 +288,7 @@ dl.symbols dt { color: var(--accent-dark); }
     <li><a href="#built-on">2. What we built on</a></li>
     <li><a href="#data">3. Data</a></li>
     <li><a href="#problem">4. The problem</a></li>
-    <li><a href="#method">5. Our method</a>
+    <li><a href="#method">5. Method</a>
       <ol>
         <li><a href="#architecture">Architecture</a></li>
         <li><a href="#site-lp">One site: the LP</a></li>
@@ -299,7 +301,6 @@ dl.symbols dt { color: var(--accent-dark); }
     <li><a href="#evaluation">7. Evaluation</a></li>
     <li><a href="#results">8. Results</a></li>
     <li><a href="#limits">9. Limitations</a></li>
-    <li><a href="#code">10. Code map</a></li>
     <li><a href="#references">References</a></li>
   </ol>
 </nav>
@@ -308,7 +309,7 @@ dl.symbols dt { color: var(--accent-dark); }
 
 <!-- ============================================================ HERO -->
 <section class="hero">
-  <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from forecasts only, <b>where</b> each new job goes and <b>when</b> each site starts its jobs, uses its battery and sets its cooling. Our planner, <b>dual</b>, reaches the plan of one central optimization while each site only ever solves its own small problem, so it keeps to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
+  <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from real-time measurements and forecasts, <b>where</b> each new job goes and <b>when</b> each site (datacenter) starts its jobs, uses its battery and sets its cooling. Our planner, <b>dual</b>, reaches the plan of one central optimization while each site only ever solves its own small problem, so it keeps to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
   <div class="facts">
     <div><b>Routing (stage 1)</b><span>dual: Dantzig–Wolfe price coordination. Sites answer posted prices with plans until no site can improve.</span></div>
     <div><b>Execution (stage 2)</b><span>Each site re-solves its own planning LP every step: job starts, battery, cooling setpoint. All sites in parallel.</span></div>
@@ -333,7 +334,7 @@ dl.symbols dt { color: var(--accent-dark); }
   <figure class="card" id="fig-ci">
     <div class="legend-row" id="ciLegend" role="group" aria-label="Grids"></div>
     <svg id="ciChart" viewBox="0 0 860 330" role="img" aria-label="Mean hourly carbon intensity in July 2022 for five US grids"></svg>
-    <figcaption><b>Figure 1. Where and when the power grid is clean.</b> Mean carbon intensity by hour (UTC) in July 2022 for five US balancing authorities, from the repository's EIA data (<code>data/CarbonIntensity</code>). Select a grid to show the 10–90% range across the month's days. A grid of datacenters sees the spread between lines (where) and the shape of each line (when), and time zones shift the clean hours of each site against the others. Our experiments use 15 world regions (Section 3).</figcaption>
+    <figcaption><b>Figure 1. Where and when the power grid is clean.</b> Mean carbon intensity by hour (UTC) in July 2022 for five US balancing authorities, from the repository's EIA data (<code>data/CarbonIntensity</code>). Select a grid to show the 10–90% range across the month's days. The lines overlap and cross: which grid is cleanest depends on the hour, and the day-to-day ranges overlap more still, so neither “always the same region” nor “always the same hour” is a good rule. Time zones also shift the clean hours of each site against the others. Our experiments use 15 world regions (Section 3).</figcaption>
   </figure>
 </section>
 
@@ -359,7 +360,7 @@ dl.symbols dt { color: var(--accent-dark); }
         <tr><td>Battery</td><td>Lithium-ion (LFP) model rated by duration: one power limit for charge and discharge, 95% one-way efficiencies, 5–95% usable window, charging taper above 90%, discharge capped at the datacenter load.</td></tr>
         <tr><td>Grid simulator</td><td><code>GeoJobsDC</code>: N full SustainDC sites on a common clock, each in its own time zone. Real jobs with power, duration and deadline are routed to per-site queues and run non-preemptively; each site's utilization is the sum of its running jobs.</td></tr>
         <tr><td>Data import</td><td>DCcluster-Opt's CI, weather and job trace converted to SustainDC's formats; scenario generator for 5 to 500 sites with varied capacity, cooling plant and battery.</td></tr>
-        <tr><td>Forecasters</td><td>Quantile-regression forecasters for CI (per region) and for job arrivals (per slack class), trained on data held out from the evaluation.</td></tr>
+        <tr><td>Forecasters</td><td>Quantile-regression forecasters for CI (per region) and for job arrivals, trained on data held out from the evaluation (<a href="#forecasts">Section 5.5</a>).</td></tr>
         <tr><td>Planners and bounds</td><td>The two-stage planners of Section 5 and their baselines, an exact MILP for tiny instances and a perfect-foresight LP lower bound.</td></tr>
       </tbody>
     </table>
@@ -390,7 +391,6 @@ dl.symbols dt { color: var(--accent-dark); }
     <table class="data">
       <thead><tr><th>Scenario</th><th class="n">Sites</th><th>Regions</th><th>Notes</th></tr></thead>
       <tbody>
-        <tr><td><code>dccluster5</code></td><td class="n">5</td><td>US-CAL-CISO, DE-LU, CL-SIC, SG, AU-NSW</td><td>DCcluster-Opt's evaluation cluster, one default site per region; used for the MILP comparison</td></tr>
         <tr><td><code>n5</code>, <code>n20</code>, <code>n100</code>, <code>n500</code></td><td class="n">5–500</td><td>15 regions, round-robin</td><td>Each site draws a variant: 0.5/1/2 MW IT, efficient/default/legacy cooling plant, 0.25/1/2 h battery, demand weight. Sites in a region share CI and weather</td></tr>
       </tbody>
     </table>
@@ -401,7 +401,7 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="chapter" id="problem">
   <h2><span class="num-h">4</span>The problem</h2>
   <div class="prose">
-    <p>\(N\) datacenters \(i\), each with its own electricity grid, weather, IT capacity, cooling plant and battery. Time advances in steps \(t\) of \(\Delta = 15\) min. Job \(j\) arrives at \(a_j\) with duration \(d_j\) and power \(P_j\); at site \(i\) it occupies \(P_j/\mathrm{Cap}_i\) of the capacity for its whole run, and it must start by \(a_j + 0.5\,d_j\) (deadline \(a_j + 1.5\,d_j\)).</p>
+    <p>\(N\) datacenters (sites) \(i\), each with its own electricity grid, weather, IT capacity, cooling plant and battery. Time advances in steps \(t\) of \(\Delta = 15\) min. Job \(j\) arrives at \(a_j\) with duration \(d_j\) and power \(P_j\); at site \(i\) it occupies \(P_j/\mathrm{Cap}_i\) of the capacity for its whole run, and it must start by \(a_j + 0.5\,d_j\) (deadline \(a_j + 1.5\,d_j\)).</p>
     <h3>Decisions, every 15 minutes</h3>
   </div>
   <div class="eq">$$\begin{aligned}
@@ -416,36 +416,20 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
   <dl class="symbols">
     <dt>\(CI_{i,t}\)</dt><dd>carbon intensity of site \(i\)'s electricity grid in step \(t\) (gCO₂/kWh).</dd>
     <dt>\(g_{i,t}\)</dt><dd>energy site \(i\) draws from the electricity grid in step \(t\) (kWh).</dd>
-    <dt>\(f_i(u, \theta, w)\)</dt><dd>energy site \(i\) uses in one step for IT and cooling: \(f_i = \Delta\,[P^{\mathrm{IT}}_i(u, \theta) + P^{\mathrm{cool}}_i(u, \theta, w)]\). It depends on the utilization \(u\), the cooling setpoint \(\theta\) and the weather \(w = (T^{\mathrm{db}}, T^{\mathrm{wb}})\), and comes from the simulator's physics below (no closed form). Sites differ in capacity and cooling plant, hence the index \(i\).</dd>
+    <dt>\(f_i(u, \theta, w)\)</dt><dd>energy site \(i\) uses in one step for IT and cooling: \(f_i = \Delta\,[P^{\mathrm{IT}}_i(u, \theta) + P^{\mathrm{cool}}_i(u, \theta, w)]\). It depends on the utilization \(u\), the cooling setpoint \(\theta\) and the weather \(w = (T^{\mathrm{db}}, T^{\mathrm{wb}})\) (outside dry- and wet-bulb temperatures), and comes from the simulator's physics (no closed form). A lower setpoint cuts server-fan power but makes the chiller work harder, so the best setpoint depends on load and weather. Sites differ in capacity and cooling plant, hence the index \(i\).</dd>
     <dt>\(u_{i,t}\)</dt><dd>utilization of site \(i\): \(\mathrm{load}_{i,t}\), the share of its IT capacity used by running jobs.</dd>
     <dt>\(\theta_{i,t}\)</dt><dd>CRAC setpoint: the temperature of the cold air supplied to the servers (°C), moved by \(\delta_{i,t}\).</dd>
     <dt>\(ch_{i,t}, dis_{i,t}\)</dt><dd>energy into and out of the battery in step \(t\), set by \(b_{i,t}\); the stored energy \(e_{i,t+1} = e_{i,t} + \eta_c\, ch_{i,t} - dis_{i,t}/\eta_d\) stays in its usable window (\(\eta_c, \eta_d\): charge and discharge efficiencies).</dd>
     <dt>\(s_j\)</dt><dd>start step of job \(j\) (\(x_{j,s} = 1\) for \(s = s_j\)). A job not started by its latest start waits and counts as unfinished at its deadline.</dd>
   </dl>
-  <div class="prose">
-    <h3>Inside \(f_i\): IT and cooling</h3>
-    <p>\(P^{\mathrm{IT}}\) rises with load and with the inlet temperature \(\theta\): server fans spin faster when the supplied air is warmer. \(P^{\mathrm{cool}}\) removes the IT heat: CRAC fans, chilled-water and tower pumps, a cooling-tower fan that depends on the outside temperature, and a chiller. The chiller is the largest and most variable part. Its condenser water comes from the cooling tower and its chilled water feeds the CRAC coils:</p>
-  </div>
-  <div class="eq">$$P^{\mathrm{chiller}} = \frac{Q^{\mathrm{avail}}(T_{\mathrm{cond}}, T_{\mathrm{chw}})}{\mathrm{COP}_{\mathrm{nom}}}\;\mathrm{EIR}_T(T_{\mathrm{cond}}, T_{\mathrm{chw}})\;\mathrm{EIR}_{\mathrm{PLR}}\!\left(\frac{P^{\mathrm{IT}}}{Q^{\mathrm{avail}}}\right)$$</div>
-  <div class="eq">$$T_{\mathrm{cond}} = T^{\mathrm{wb}} + \Delta T_{\mathrm{tower}}, \qquad T_{\mathrm{chw}} = \max\!\big(5\,{}^\circ\mathrm{C},\ \theta - \Delta T_{\mathrm{coil}}\big)$$</div>
-  <dl class="symbols">
-    <dt>\(T^{\mathrm{db}}\)</dt><dd>outside dry-bulb temperature (the usual air temperature); it sets the cooling-tower fan's effort.</dd>
-    <dt>\(T^{\mathrm{wb}}\)</dt><dd>outside wet-bulb temperature: the lowest temperature evaporation can cool water to. It is what a cooling tower can reach, so it sets the condenser water temperature.</dd>
-    <dt>\(T_{\mathrm{cond}}\)</dt><dd>temperature of the condenser water entering the chiller, from the tower: \(T^{\mathrm{wb}}\) plus the tower approach \(\Delta T_{\mathrm{tower}}\) (3.9 °C in the default plant). The warmer it is, the harder the chiller works.</dd>
-    <dt>\(T_{\mathrm{chw}}\)</dt><dd>temperature of the chilled water the chiller supplies to the CRAC coils: the setpoint \(\theta\) minus the coil approach \(\Delta T_{\mathrm{coil}}\) (8 °C), never below 5 °C. A lower setpoint means colder water and more chiller work.</dd>
-    <dt>\(Q^{\mathrm{avail}}\)</dt><dd>cooling capacity the chiller can deliver at \(T_{\mathrm{cond}}, T_{\mathrm{chw}}\) (W).</dd>
-    <dt>\(\mathrm{COP}_{\mathrm{nom}}\)</dt><dd>nominal coefficient of performance: heat removed per unit of electricity at design conditions.</dd>
-    <dt>\(\mathrm{EIR}_T, \mathrm{EIR}_{\mathrm{PLR}}\)</dt><dd>energy-input-ratio corrections for the temperatures and for the part-load ratio \(P^{\mathrm{IT}}/Q^{\mathrm{avail}}\): the quadratic curves of the EnergyPlus reference chiller [5].</dd>
-  </dl>
-  <div class="eq-note">The trade-off behind the cooling decision: a lower setpoint \(\theta\) cools the servers (less fan power in \(P^{\mathrm{IT}}\)) but lowers \(T_{\mathrm{chw}}\), so the chiller works harder; the best setpoint depends on load and weather.</div>
   <div class="callout">
-    <p>A decision must be made <b>within its 15-minute step</b>, using only <b>forecasts</b> of CI, weather and arrivals. Routing is <b>committed</b> (a job never moves) and <b>indivisible</b>, and the right site for a job depends on work that has not arrived yet.</p>
+    <p>A decision must be made <b>within its 15-minute step</b>, using real-time measurements for the current step and <b>forecasts</b> of CI, weather and arrivals for the steps after it. Routing is <b>committed</b> (a job never moves) and <b>indivisible</b>, and the right site for a job depends on work that has not arrived yet.</p>
   </div>
 </section>
 
 <!-- ============================================================ 5 METHOD -->
 <section class="chapter" id="method">
-  <h2><span class="num-h">5</span>Our method</h2>
+  <h2><span class="num-h">5</span>Method</h2>
   <div class="prose">
     <p>We split each decision in two stages. <b>Stage 1 (routing)</b> needs a view of the whole grid, but only coarsely: how much each site would charge, in CO₂, for more work of each kind. <b>Stage 2 (execution)</b> needs one site's full state and physics, and nothing about the other sites. Both stages use the same model of a site, a planning LP (Section 5.2), so they agree on what work costs where.</p>
   </div>
@@ -463,7 +447,7 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
   <!-- ---------------- SITE LP ---------------- -->
   <h3 id="site-lp">5.2 One site: the planning LP</h3>
   <div class="callout">
-    <p>Each site plans its next 24 h as a linear program over its own queue, running jobs, battery and cooling, on its own CI and weather forecasts; stage 2 executes the first step of that plan, and dual prices extra work by adding it to the same LP.</p>
+    <p>Each site plans its next 24 h as a linear program over its own queue, running jobs, battery and cooling, on its own CI and weather forecasts; stage 2 executes the first step of that plan.</p>
   </div>
   <div class="prose">
     <p>The LP is a fluid relaxation: queued jobs are grouped into classes \(c\) by latest start, and a class may be started in fractions. Its window is \(W\) steps (24 h plus the longest job). Variables: \(x_{c,s}\), the share of class \(c\) started at slot \(s\) (15-min slots for the first hour, hourly after); load \(u_\tau\); IT + cooling energy \(z_\tau\); battery flows \(ch_\tau, dis_\tau\) and stored energy \(e_\tau\); an overflow \(v_c\) for work that cannot be placed. For a share \(\phi_b\) of extra work bundle \(b\) (Section 5.3), with its jobs as extra classes:</p>
@@ -472,14 +456,10 @@ $$a_j \le s_j \le a_j + 0.5\, d_j \quad\text{(deadline)}, \qquad \mathrm{load}_{
 V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\,(z_\tau + ch_\tau - dis_\tau) \;+\; \sum_{c,s} \pi^{\mathrm{late}}_{c,s}\, x_{c,s} \;+\; \sum_c \pi^{\mathrm{ov}}_c\, v_c\\
 \text{s.t.}\quad & \textstyle\sum_s x_{c,s} + v_c = 1 \ \ \text{(queued class)}, \qquad \sum_s x_{c,s} + v_c = \phi_{b(c)}\ \ \text{(bundle class)}\\
 & u_\tau = R_\tau + \textstyle\sum_{c,s} x_{c,s}\, \mu_c(\tau - s) \le 1, \qquad R^{\mathrm{occ}}_\tau + \sum_{c,s} x_{c,s}\, o_c(\tau-s) \le 1\\
-& z_\tau \ge \alpha_{\tau\ell}\, u_\tau + \gamma_{\tau\ell} \quad \forall \ell \qquad \text{(lines under the best-setpoint energy curve)}\\
+& z_\tau \ge \alpha_{\tau\ell}\, u_\tau + \gamma_{\tau\ell} \quad \forall \ell\\
 & e_\tau = e_{\tau-1} + \eta_c\, ch_\tau - dis_\tau/\eta_d, \quad e_{\mathrm{lo}} \le e_\tau \le e_{\mathrm{hi}}, \quad 0 \le ch_\tau, dis_\tau \le \bar p, \quad dis_\tau \le z_\tau
 \end{aligned}$$</div>
-  <div class="eq-note">\(J_i(x)\): cost of plan \(x\) (forecast CO₂ in g, plus penalties); \(V_i(\phi)\): the lowest cost when a share \(\phi\) of the extra work must be placed. \(z_\tau\) is the LP's stand-in for \(f_i\) (Figure 4). \(R_\tau, R^{\mathrm{occ}}_\tau\): load and occupancy of the jobs already running. \(\mu_c(k)\), \(o_c(k)\): the class's load and occupancy \(k\) steps after its start (its jobs' exact profiles, partial last step included). \(\hat c_{i,\tau}\): the site's CI forecast. A forecast bundle's classes cannot start before their release step. Starts after the latest start pay \(\pi^{\mathrm{late}}\), larger than the CO₂ of running the longest job at the dirtiest hour, so lateness never pays; overflow is dearer still.</div>
-  <figure class="card">
-    <svg id="envFig" viewBox="0 0 860 300" role="img" aria-label="Energy curves for several setpoints, their lower envelope and the tangent lines used by the LP"></svg>
-    <figcaption><b>Figure 4. Why the site LP stays linear.</b> IT + cooling energy is convex in load for each setpoint; choosing the best setpoint traces their lower envelope, and the LP keeps a few tangent lines below it (\(z \ge \alpha_\ell u + \gamma_\ell\)), one set per step because the curves move with the weather. Schematic shapes; in the code the curves come from the simulator's power model at each step's (forecast) weather.</figcaption>
-  </figure>
+  <div class="eq-note">\(J_i(x)\): cost of plan \(x\) (forecast CO₂ in g, plus penalties); \(V_i(\phi)\): the lowest cost when a share \(\phi\) of the extra work must be placed. \(z_\tau\) is the LP's piecewise-linear stand-in for \(f_i\). \(R_\tau, R^{\mathrm{occ}}_\tau\): load and occupancy of the jobs already running. \(\mu_c(k)\), \(o_c(k)\): the class's load and occupancy \(k\) steps after its start (its jobs' exact profiles, partial last step included). \(\hat c_{i,\tau}\): the site's CI forecast. A forecast bundle's classes cannot start before their release step. Starts after the latest start pay \(\pi^{\mathrm{late}}\), larger than the CO₂ of running the longest job at the dirtiest hour, so lateness never pays; overflow is dearer still.</div>
   <div class="prose">
     <h4>Stage 2: executing the plan</h4>
     <p>Every step, every site re-solves its LP with no extra work (\(\phi = 0\)), including the jobs routed to it since the last step, and executes the first step of the plan:</p>
@@ -493,15 +473,18 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
 
   <!-- ---------------- DUAL ---------------- -->
   <h3 id="dual">5.3 Routing: price coordination (dual)</h3>
+  <div class="prose">
+    <p><b>Dantzig–Wolfe decomposition</b> [4] is a classical method for large linear programs, introduced by Dantzig and Wolfe in 1960; we apply it, we did not invent it. It fits problems made of many independent blocks tied together by a few shared constraints. Instead of solving everything at once, a small coordinating LP, the <i>master</i>, puts a price on each shared constraint. Each block then solves its own problem at those prices and proposes its best plan. The master finds the best mix of all plans proposed so far, which gives new prices, and the exchange repeats until no block can propose a plan that improves the mix. At that point the mix is optimal for the full problem. In economic terms, the master is an auctioneer adjusting prices until supply meets demand.</p>
+  </div>
   <div class="callout">
-    <p>Write the routing problem as one LP over all sites, notice that the sites are coupled only by “every bundle of work goes somewhere”, and solve it by Dantzig–Wolfe decomposition [4]: a coordinator posts a price per bundle, sites answer with plans from their own LP, and the prices converge to the ones that clear the market.</p>
+    <p>In our routing problem the blocks are the sites (each with its planning LP) and the shared constraints say that every bundle of work is routed somewhere. The coordinator posts a price per bundle, and sites answer with plans from their own LP.</p>
   </div>
   <div class="prose">
     <h4>Bundles</h4>
     <p>Jobs are grouped by slack (latest start − now) into three classes: under 1 h, 1–2 h, over 2 h (equivalently, by duration). Every step, the coordinator prices:</p>
     <ul>
       <li><b>this step's new jobs</b>, one bundle per slack class: these are the jobs actually routed;</li>
-      <li><b>the forecast work of the next 12 h</b>, one bundle per slack class (<i>bundled per class</i>): the arrival forecaster's median work for each future step, shaped like the jobs of that class and hour on the previous days, each part released at its step. These bundles get shares like real ones but route nothing; they make every site's plan keep room for the work to come.</li>
+      <li><b>the forecast work of the next 12 h</b>, one bundle per slack class: the arrival forecaster's median work for each future step, shaped like the jobs of that class and hour on the previous days, each part released at its step. These bundles get shares like real ones but route nothing; they make every site's plan keep room for the work to come.</li>
     </ul>
     <p>So there are at most \(B = 6\) bundles, whatever the number of sites. A bundle \(b\) has total work \(\omega_b\); site \(i\) chooses the share \(\phi_{i,b}\in[0,1]\) of it to take.</p>
     <h4>The joint LP and its decomposition</h4>
@@ -538,21 +521,21 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   </div>
   <div class="eq">$$\rho_i = J_i(\hat x_i) - \lambda^\top \hat\phi_i - \sigma_i \;<\; 0, \qquad \underbrace{\text{master value} + \textstyle\sum_i \min(0, \rho_i)}_{\text{Lagrangian lower bound}} \;\le\; \text{joint LP optimum} \;\le\; \text{master value}$$</div>
   <div class="prose">
-    <p>Rounds stop when no site improves or the relative gap \(-\sum_i \min(0,\rho_i)/|\text{master}|\) falls below \(10^{-4}\) (at most 40 rounds). At convergence the shares \(\phi^*_{i,b} = \sum_p \mu_{i,p}\phi_{i,p,b}\) solve the joint LP (LP duality): dual makes the same routing decision as MPC, bundled per class, but each site only solves its own LP and reveals only its proposals, and the coordinator's master LP has \(N + B\) rows.</p>
+    <p>Rounds stop when no site improves or the relative gap \(-\sum_i \min(0,\rho_i)/|\text{master}|\) falls below \(10^{-4}\) (at most 40 rounds). At convergence the shares \(\phi^*_{i,b} = \sum_p \mu_{i,p}\phi_{i,p,b}\) solve the joint LP (LP duality): dual makes the same routing decision as MPC, bundled per class, but each site only solves its own LP and reveals only its proposals.</p>
     <ul>
-      <li><b>Feasibility from round one.</b> Every site's first proposal is “take nothing”, and leaving work unrouted costs \(M = 10\times\) the largest overflow cost, so the first master is always feasible.</li>
+      <li><b>Feasibility from round one.</b> Every site's first proposal is “take nothing”, and leaving work unrouted costs \(M\), more than any overflow cost, so the first master is always feasible.</li>
       <li><b>Warm start.</b> Each site's other first proposal is its answer at the previous step's prices, which are usually close; this skips the rounds spent finding the price range.</li>
       <li><b>Parallel sites.</b> Each worker process builds its sites' pricing LPs once per step and re-solves them every round; only prices, costs and shares cross processes.</li>
       <li><b>Prices as indices.</b> \(\lambda_b/\omega_b\) is the clearing marginal CO₂ per unit of bundle-\(b\) work: each site's share sits where its marginal cost curve for that bundle crosses the price.</li>
     </ul>
     <h4>From shares to jobs</h4>
-    <p>The shares of the real bundles become targets \(T_{i,b} = \phi^*_{i,b}\,\omega_b\). Each new job goes to the site with the most of its bundle's target left, among the sites where it fits before its latest start; once every target is met, to the site with the lowest marginal CO₂ now, \(A_{i,t} = CI_{i,t}\, \partial P_i/\partial u\, \Delta\). The job then joins that site's queue and its LP from the next solve on.</p>
+    <p>The shares of the real bundles become targets \(T_{i,b} = \phi^*_{i,b}\,\omega_b\). Each new job goes to the site with the most of its bundle's target left, among the sites where it fits before its latest start; once every target is met, to the site with the lowest marginal CO₂ now. The job then joins that site's queue and its LP from the next solve on.</p>
   </div>
 
   <!-- ---------------- DUAL DEMO ---------------- -->
   <h3 id="dual-demo">5.4 Dual, step by step</h3>
   <div class="prose">
-    <p>One coordination on a toy instance: three sites, an urgent and a flexible bundle, linear costs with a cooling surcharge above each site's clean capacity. Step through it with the buttons or the ← → keys; every number shown was computed once, offline, by the same algorithm as <code>DualPolicy.coordinate</code>.</p>
+    <p>One coordination on a toy instance: three sites, an urgent and a flexible bundle, linear costs with a cooling surcharge above each site's clean capacity. Step through it with the buttons (under the diagram, or above the charts and the plans table) or the ← → keys; every number shown was computed once, offline, by the same algorithm as <code>DualPolicy.coordinate</code>.</p>
   </div>
 <div class="demo" id="dualDemo">
   <div class="legend">
@@ -580,6 +563,11 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <div class="summary" id="summary"></div>
 </section>
 
+<div class="stepbar" role="group" aria-label="Step through the example">
+  <button type="button" data-nav="back" aria-label="Previous step">← Back</button>
+  <button type="button" class="primary" data-nav="next" aria-label="Next step">Next →</button>
+  <span class="step-label" data-nav-label></span>
+</div>
 <section class="evidence">
   <div class="panel">
     <h3>The gap closes</h3>
@@ -602,38 +590,32 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   </div>
 </section>
 
+<div class="stepbar" role="group" aria-label="Step through the example">
+  <button type="button" data-nav="back" aria-label="Previous step">← Back</button>
+  <button type="button" class="primary" data-nav="next" aria-label="Next step">Next →</button>
+  <span class="step-label" data-nav-label></span>
+</div>
 <section class="panel" aria-label="Plans held by the coordinator">
   <h3>Plans the coordinator holds</h3>
   <p class="sub">Each row is a plan a site proposed: the share of each bundle it would take, and its own cost. The weight μ is how much of that plan the current master mix uses. Green rows arrived this round.</p>
   <div class="plans" id="plans"></div>
 </section>
 
-<section class="panel" aria-label="Where this lives in the code">
-  <h3>Where each piece lives in the code</h3>
-  <div class="codemap">
-    <div><code>SitePricing.solve(lam)</code><span>A site's answer: its own LP with the bundle shares φ as variables, minimizing own cost − λ·φ.</span></div>
-    <div><code>_master(cols, B, M)</code><span>The coordinator's LP over the plans so far. Its duals are λ (routing rows) and σ (one per site).</span></div>
-    <div><code>red = cost − λ·φ − σ_i</code><span>Reduced cost. A plan joins the master only when it is negative.</span></div>
-    <div><code>gap = −Σ min(0, red) / master</code><span>Relative gap to the Lagrangian bound; stop at <code>gap</code> (1e-4) or when no plan is added.</span></div>
-    <div><code>warm = 'last' | 'index' | 'both'</code><span>Seed each site with its answer at the previous step's prices or the index policy's clearing prices.</span></div>
-    <div><code>M = 10 × max overflow cost</code><span>Penalty for unrouted work, so “take nothing” keeps the first master feasible.</span></div>
-  </div>
-</section>
 <p class="demo-note">A toy instance: three sites, two bundles, linear costs with a cooling surcharge above each site's clean capacity. In SustainDC each site's answer is a full planning LP over the window (queues, deadlines, battery, carbon forecast), but the exchange is the same. The run was precomputed offline with <a href="dual-engine.js">dual-engine.js</a> (which follows <code>DualPolicy.coordinate</code> in <code>geo_dual.py</code>) and is replayed here; nothing is solved in your browser.</p>
 </div>
 
   <!-- ---------------- FORECASTS ---------------- -->
   <h3 id="forecasts">5.5 Forecasts</h3>
   <div class="prose">
-    <p>Both stages plan on forecasts only: no future CI, weather or arrival is read from the simulator. Each forecaster reads the series up to the current step.</p>
+    <p>Both stages plan on real-time measurements and forecasts: the current step's CI and weather are measured, and no future CI, weather or arrival is read from the simulator. Each forecaster reads the series up to the current step.</p>
   </div>
   <div class="table-wrap">
     <table class="data">
       <thead><tr><th>Input</th><th>Forecaster</th><th>Used as</th></tr></thead>
       <tbody>
-        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts the 10th, 50th and 90th percentiles at leads up to 31 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
+        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts quantiles at leads up to 31 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
         <tr><td>Weather</td><td>Same time on the most recent past day.</td><td>The energy lines of each future step; the current step is measured.</td></tr>
-        <tr><td>Job arrivals</td><td>One for the whole grid, per slack class: linear quantile regression on the hourly work log(1 + work/scale), leads 1–12 h, quantiles 0.5 and 0.9, from the last 6 hours, the same hour on recent days and the week before, and calendar features. Trained on held-out days of the 7-week trace.</td><td>Median work per future step, turned into forecast jobs (job mix of the same hour on the previous 7 days): the bundles per class.</td></tr>
+        <tr><td>Job arrivals</td><td>One for the whole grid, per slack class: linear quantile regression.</td><td>Median work per future step, turned into forecast jobs (job mix of the same hour on the previous 7 days): the bundles per class.</td></tr>
         <tr><td>Job durations</td><td>Known when a job arrives.</td><td>Exact load profiles in the LPs.</td></tr>
       </tbody>
     </table>
@@ -656,7 +638,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
-        <tr><td>MPC, bundled per hour</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per hour and class</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
       </tbody>
@@ -666,10 +647,8 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <h3>Other approaches we explored</h3>
     <ul>
       <li><b>Regional MPC:</b> the joint LP over the 15 regions instead of the sites (a region's sites pooled into one), shares split among its sites by capacity. Its size does not grow with \(N\), but it ignores packing and differences between sites of a region.</li>
-      <li><b>Index policy (+ sufficiency screening):</b> a Whittle-type [7] marginal-CO₂ index per site and bundle from each site's cost curve, with refined forecasts sent only to sites near the clearing price. Each curve assumes its bundle is the only extra work, so a site offers the same capacity to every bundle; dual fixes this.</li>
       <li><b>Deep RL router (PPO):</b> a centralized policy choosing a site per job; its observation grows with \(N\) × horizon and it needs retraining for each grid.</li>
       <li><b>Single-site control:</b> MARL (HAPPO, via HARL), single-agent PPO, and sampling-based MPC over SustainDC's discrete joint actions (cross-entropy method, <code>mpc_joint</code>; MPPI). These control one datacenter's load shifting, cooling and battery and are not used in the grid planners.</li>
-      <li><b>Bounds:</b> a perfect-foresight fluid LP over all jobs (hindsight lower bound) and the exact job-level MILP on tiny instances.</li>
     </ul>
   </div>
 </section>
@@ -679,8 +658,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <h2><span class="num-h">7</span>Evaluation protocol</h2>
   <div class="prose">
     <ul>
-      <li>Grids of 5, 20, 100 and 500 datacenters over the 15 regions (Section 3); 1-day episodes in July 2023; seeds 1–3; mean utilization 50%. Every planner sees the same jobs, CI and weather for a given seed.</li>
-      <li>Per-site work on 32 cores (one process per core). A joint LP that does not finish within the 15-minute step is stopped and the step falls back to the previous targets or merit routing, as it would in deployment; a planner whose single step does not fit in 15 minutes or in memory is not run at that size.</li>
+      <li>Grids of 5, 20, 50, 100 and 500 datacenters over the 15 regions (Section 3); 1-day episodes in July 2023; seeds 1–3; mean utilization 50%. Every planner sees the same jobs, CI and weather for a given seed.</li>
       <li>Metrics: total CO₂ over the grid and unfinished tasks (work not done by its deadline), as changes relative to the origin baseline; decision time per step.</li>
       <li>Small case: 20 datacenters. Large case: 500 datacenters.</li>
     </ul>
@@ -700,7 +678,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><th class="n">20 DCs</th><th class="n">500 DCs</th><th class="n">20 DCs</th><th class="n">500 DCs</th></tr>
       </thead>
       <tbody>
-        <tr><td>MPC, bundled per hour</td><td class="tbd">—</td><td class="tbd">× time limit</td><td class="tbd">—</td><td class="tbd">× time limit</td></tr>
         <tr><td>MPC, unbundled</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td><td class="tbd">× OOM</td></tr>
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">× time limit</td><td class="tbd">—</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
@@ -714,7 +691,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
       <caption><b>Table 2. Decision time per step</b> (seconds; the budget is 900 s, one 15-minute step).</caption>
       <thead><tr><th>Planner</th><th class="n">5</th><th class="n">20</th><th class="n">50</th><th class="n">100</th><th class="n">500</th></tr></thead>
       <tbody>
-        <tr><td>MPC, bundled per hour</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>MPC, unbundled</td><td class="tbd">—</td><td class="tbd">× OOM</td><td class="tbd">×</td><td class="tbd">×</td><td class="tbd">×</td></tr>
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr class="ours"><td>Dual, bundled per class, 1 core (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
@@ -730,6 +706,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
       <tbody>
         <tr><td>5</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>20</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
+        <tr><td>50</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>100</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>500</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
       </tbody>
@@ -745,32 +722,13 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
 
 <!-- ============================================================ 9 LIMITS -->
 <section class="chapter" id="limits">
-  <h2><span class="num-h">9</span>Limitations and future work</h2>
+  <h2><span class="num-h">9</span>Limitations</h2>
   <div class="prose">
     <ul>
       <li><b>Fluid planning, whole jobs.</b> The site LPs treat job classes as divisible; execution rounds them to whole jobs, so a site can end slightly over or under its target.</li>
-      <li><b>Median forecasts.</b> Planning on the median ignores forecast uncertainty; an upper quantile of arrivals would keep more headroom for surges, at some CO₂ cost.</li>
-      <li><b>Model simplifications.</b> The site LP's energy lines are a lower envelope that ignores the ±1 °C/step setpoint ramp, and the battery is continuous in the plan but discrete in execution.</li>
       <li><b>Migration is free.</b> No transfer energy, latency or data-gravity cost when a job runs away from its origin.</li>
       <li><b>Workload realism.</b> One GPU trace, whose 7-week block is replicated to fill the grid; forecasts are evaluated on held-out days of it.</li>
-      <li class="todo">Future work: to be completed.</li>
     </ul>
-  </div>
-</section>
-
-<!-- ============================================================ 10 CODE -->
-<section class="chapter" id="code">
-  <h2><span class="num-h">10</span>Code map</h2>
-  <div class="card codemap">
-    <div><code>geo_mpc_forecast.py</code><span><code>ForecastDualPolicy</code> (dual on forecasts, parallel site workers) and <code>ForecastMPCPolicy</code> (the joint-LP MPC baselines).</span></div>
-    <div><code>geo_dual.py</code><span>Dantzig–Wolfe: <code>DualPolicy.coordinate</code> (master LP, pricing, reduced costs, gap), <code>SitePricing</code>.</span></div>
-    <div><code>geo_index.py</code><span><code>SiteLP</code>, the site planning LP; stage-2 execution (starts, battery, setpoint) and routing to targets.</span></div>
-    <div><code>geo_mpc.py</code><span>The joint LP that dual decomposes.</span></div>
-    <div><code>forecast/</code><span>CI and arrival quantile forecasters; <code>arrival_bundles.py</code> builds the bundles per class.</span></div>
-    <div><code>geo_jobs.py</code>, <code>geo_scenarios.py</code><span>Grid simulator (jobs, per-site queues, deadlines) and the 5–500-site scenarios.</span></div>
-    <div><code>geo_scaling.py</code>, <code>scripts/slurm/</code><span>Experiments across grid sizes and planners.</span></div>
-    <div><code>geo_milp.py</code>, <code>geo_lp_oracle.py</code><span>Exact MILP (tiny instances) and the hindsight LP bound.</span></div>
-    <div><code>docs/project/dual-engine.js</code><span>The toy dual of Section 5.4, mirroring <code>DualPolicy.coordinate</code>; run offline by <code>precompute-dual.js</code> to produce the walkthrough's data.</span></div>
   </div>
 </section>
 
@@ -784,10 +742,9 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <li>G. B. Dantzig, P. Wolfe. <i>Decomposition Principle for Linear Programs.</i> Operations Research 8(1), 1960.</li>
     <li>U.S. Department of Energy. <i>EnergyPlus Engineering Reference</i>: Chiller:Electric.</li>
     <li>Q. Weng et al. <i>MLaaS in the Wild: Workload Analysis and Scheduling in Large-Scale Heterogeneous GPU Clusters.</i> NSDI 2022.</li>
-    <li>P. Whittle. <i>Restless Bandits: Activity Allocation in a Changing World.</i> Journal of Applied Probability 25A, 1988.</li>
   </ol>
   <footer class="page-foot">
-    <p>Affiliations and acknowledgements: Université de Montréal, Mila. <!-- TODO: acknowledgements --> Nothing on this page is simulated in your browser: the dual walkthrough replays a run precomputed with <code>dual-engine.js</code>, and Figure 1 is from the repository's data. The page is static (<code>docs/project/</code>) and needs no build step.</p>
+    <p>Nothing on this page is simulated in your browser: the dual walkthrough replays a run precomputed with <code>dual-engine.js</code>, and Figure 1 is from the repository's data. The page is static (<code>docs/project/</code>) and needs no build step.</p>
   </footer>
 </section>
 
@@ -832,20 +789,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /* ===================================================================== Figure 1: CI profiles */
 (function ciFigure() {
-  const DATA = {"CISO":{"mean":[218.5,231.7,259.4,294.6,303.8,301.2,302.0,294.8,289.6,283.8,279.9,278.5,278.7,281.3,264.7,220.0,204.9,196.8,191.4,191.7,191.9,194.3,201.8,210.6],"p10":[153.5,172.5,208.7,247.2,260.8,260.9,260.9,258.3,243.9,231.3,229.1,219.7,222.9,216.1,192.0,143.3,144.2,141.3,133.5,126.9,121.3,115.7,124.6,135.0],"p90":[263.2,272.9,300.1,331.2,338.9,331.7,334.9,328.5,326.5,325.6,325.0,330.4,334.8,337.4,324.1,284.3,257.8,242.9,238.8,244.5,239.7,240.7,247.2,254.7]},"ERCO":{"mean":[390.5,398.9,413.6,405.2,385.1,368.3,354.9,348.0,347.4,351.2,356.9,365.1,375.0,376.1,357.5,343.6,359.9,381.1,396.1,401.9,401.7,399.0,395.2,391.6],"p10":[355.2,369.8,380.9,377.6,352.7,331.9,315.2,303.7,304.7,301.0,305.5,311.2,320.7,324.4,298.5,277.9,311.1,336.1,353.0,364.5,374.3,373.9,368.1,359.2],"p90":[432.0,438.1,442.7,444.9,421.9,411.6,407.0,422.3,428.5,429.9,439.2,448.5,449.6,443.1,417.1,406.2,418.9,431.4,440.6,435.6,433.2,430.3,426.0,424.5]},"NYIS":{"mean":[327.5,326.9,322.9,317.0,312.8,303.6,297.4,291.6,289.2,287.7,289.7,291.4,293.4,300.1,305.7,308.9,313.8,318.4,319.6,321.2,321.2,321.8,322.9,324.4],"p10":[308.9,304.8,298.9,298.2,294.7,277.0,269.0,263.3,263.0,262.4,266.1,264.5,267.3,272.3,280.9,280.0,283.4,284.9,293.4,302.4,298.6,304.3,307.2,305.7],"p90":[350.9,350.2,343.9,340.8,331.1,325.3,318.2,314.7,308.1,309.1,313.3,318.0,320.3,326.8,333.3,337.0,343.1,347.3,345.1,345.1,341.0,339.5,342.1,345.2]},"PJM":{"mean":[408.2,410.3,408.5,402.1,392.1,384.0,377.8,372.5,370.3,372.2,376.7,379.4,383.7,388.9,392.1,395.1,395.6,395.0,394.6,396.2,397.5,400.0,402.9,406.1],"p10":[389.8,391.9,388.4,380.4,369.4,359.0,355.3,349.1,347.3,349.8,348.2,352.5,356.1,360.2,364.6,367.5,373.1,374.8,373.8,375.8,377.7,380.8,384.9,388.0],"p90":[425.9,428.8,429.0,422.1,414.1,404.9,398.5,393.0,389.5,393.3,401.1,406.2,408.7,416.1,413.8,417.1,417.2,416.7,414.1,417.1,415.9,418.6,421.3,423.4]},"BPAT":{"mean":[46.9,46.7,46.5,46.4,46.7,46.8,45.2,44.1,43.8,43.9,44.4,45.1,45.9,47.8,50.4,50.7,50.1,49.7,49.3,49.2,49.0,48.8,48.4,47.9],"p10":[25.8,25.8,25.7,25.9,26.0,26.1,25.8,25.3,25.0,25.0,25.1,25.1,25.5,25.4,25.5,25.6,25.7,25.8,25.9,26.1,26.1,26.1,26.1,26.0],"p90":[56.9,56.7,56.4,56.6,58.0,59.7,62.5,65.6,69.6,68.1,69.9,71.5,72.1,72.3,68.5,68.0,64.8,64.0,61.9,61.0,60.1,59.0,59.2,58.3]}};
+  const DATA = {"CISO":{"mean":[218.5,231.7,259.4,294.6,303.8,301.2,302.0,294.8,289.6,283.8,279.9,278.5,278.7,281.3,264.7,220.0,204.9,196.8,191.4,191.7,191.9,194.3,201.8,210.6],"p10":[153.5,172.5,208.7,247.2,260.8,260.9,260.9,258.3,243.9,231.3,229.1,219.7,222.9,216.1,192.0,143.3,144.2,141.3,133.5,126.9,121.3,115.7,124.6,135.0],"p90":[263.2,272.9,300.1,331.2,338.9,331.7,334.9,328.5,326.5,325.6,325.0,330.4,334.8,337.4,324.1,284.3,257.8,242.9,238.8,244.5,239.7,240.7,247.2,254.7]},"ERCO":{"mean":[390.5,398.9,413.6,405.2,385.1,368.3,354.9,348.0,347.4,351.2,356.9,365.1,375.0,376.1,357.5,343.6,359.9,381.1,396.1,401.9,401.7,399.0,395.2,391.6],"p10":[355.2,369.8,380.9,377.6,352.7,331.9,315.2,303.7,304.7,301.0,305.5,311.2,320.7,324.4,298.5,277.9,311.1,336.1,353.0,364.5,374.3,373.9,368.1,359.2],"p90":[432.0,438.1,442.7,444.9,421.9,411.6,407.0,422.3,428.5,429.9,439.2,448.5,449.6,443.1,417.1,406.2,418.9,431.4,440.6,435.6,433.2,430.3,426.0,424.5]},"NYIS":{"mean":[327.5,326.9,322.9,317.0,312.8,303.6,297.4,291.6,289.2,287.7,289.7,291.4,293.4,300.1,305.7,308.9,313.8,318.4,319.6,321.2,321.2,321.8,322.9,324.4],"p10":[308.9,304.8,298.9,298.2,294.7,277.0,269.0,263.3,263.0,262.4,266.1,264.5,267.3,272.3,280.9,280.0,283.4,284.9,293.4,302.4,298.6,304.3,307.2,305.7],"p90":[350.9,350.2,343.9,340.8,331.1,325.3,318.2,314.7,308.1,309.1,313.3,318.0,320.3,326.8,333.3,337.0,343.1,347.3,345.1,345.1,341.0,339.5,342.1,345.2]},"PJM":{"mean":[408.2,410.3,408.5,402.1,392.1,384.0,377.8,372.5,370.3,372.2,376.7,379.4,383.7,388.9,392.1,395.1,395.6,395.0,394.6,396.2,397.5,400.0,402.9,406.1],"p10":[389.8,391.9,388.4,380.4,369.4,359.0,355.3,349.1,347.3,349.8,348.2,352.5,356.1,360.2,364.6,367.5,373.1,374.8,373.8,375.8,377.7,380.8,384.9,388.0],"p90":[425.9,428.8,429.0,422.1,414.1,404.9,398.5,393.0,389.5,393.3,401.1,406.2,408.7,416.1,413.8,417.1,417.2,416.7,414.1,417.1,415.9,418.6,421.3,423.4]},"SOCO":{"mean":[444.9,453.8,458.1,459.0,455.3,448.6,444.9,441.0,438.9,438.3,438.5,439.1,435.4,424.4,422.1,425.1,428.7,431.3,433.5,432.8,430.8,429.7,431.9,436.5],"p10":[436.3,445.0,449.3,450.1,444.3,439.3,434.1,430.7,428.1,428.0,428.2,427.9,420.8,410.3,408.3,413.4,420.7,421.2,421.9,421.9,419.6,419.1,421.8,427.6],"p90":[456.8,466.0,470.3,472.1,465.9,459.7,453.5,451.4,449.8,450.6,449.9,452.0,448.5,438.4,434.3,436.8,440.0,444.2,445.9,442.8,440.9,441.4,440.9,447.5]}};
   const GRIDS = [
-    { id: 'BPAT', name: 'Bonneville (Pacific NW)', color: 'var(--c3)' },
     { id: 'CISO', name: 'California (CAISO)', color: 'var(--c1)' },
     { id: 'NYIS', name: 'New York (NYISO)', color: 'var(--c4)' },
     { id: 'ERCO', name: 'Texas (ERCOT)', color: 'var(--c2)' },
     { id: 'PJM', name: 'Mid-Atlantic (PJM)', color: 'var(--c5)' },
+    { id: 'SOCO', name: 'Southeast (Southern Co.)', color: 'var(--c3)' },
   ];
   const svg = document.getElementById('ciChart');
   const legend = document.getElementById('ciLegend');
   const W = 860, H = 330, m = { l: 56, r: 150, t: 16, b: 42 };
   const x = h => m.l + (h / 23) * (W - m.l - m.r);
-  const yMax = 480;
-  const y = v => H - m.b - (v / yMax) * (H - m.t - m.b);
+  const yMin = 100, yMax = 500;
+  const y = v => H - m.b - ((v - yMin) / (yMax - yMin)) * (H - m.t - m.b);
   let selected = 'CISO';
 
   GRIDS.forEach(g => {
@@ -863,7 +820,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function draw() {
     clearNode(svg);
     [...legend.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === selected)));
-    for (let v = 0; v <= 400; v += 100) {
+    for (let v = yMin; v <= yMax; v += 100) {
       el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-width': 1 }, svg);
       el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 't-mono', 'font-size': 11, fill: 'var(--muted)' }, svg, v);
     }
@@ -995,46 +952,6 @@ document.addEventListener('DOMContentLoaded', () => {
   el('text', { x: x(0) + 14 + 4 * 14 + 4, y: 98, class: 't-mono', 'font-size': 10.5, fill: 'var(--price)' }, svg, 'rounds, warm-started from the previous step’s prices');
 })();
 
-/* ===================================================================== Figure 4: energy envelope */
-(function envFigure() {
-  const svg = document.getElementById('envFig');
-  const W = 860, H = 300, m = { l: 60, r: 220, t: 16, b: 40 };
-  const SET = [16, 18, 20, 22];
-  // schematic: IT power grows with setpoint (fans), cooling falls with it; cooling grows faster with load at low setpoints
-  // higher setpoint: less chiller work (falls with s), more server fan power (grows with s and with load), so the
-  // best setpoint is high at low load and low at high load
-  const E = (u, s) => (0.3 + 0.7 * u) + 0.1 * (s - 16) * u * u + (0.42 - 0.045 * (s - 16)) * (0.2 + 0.8 * u);
-  const env = u => Math.min(...SET.map(s => E(u, s)));
-  const yMin = 0.3, yMax = 1.85;
-  const x = u => m.l + u * (W - m.l - m.r), y = v => H - m.b - (v - yMin) / (yMax - yMin) * (H - m.t - m.b);
-  for (let v = 0.5; v <= 2.0001; v += 0.5) {
-    el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)' }, svg);
-    el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 't-mono', 'font-size': 11, fill: 'var(--muted)' }, svg, v.toFixed(1));
-  }
-  [0, 0.25, 0.5, 0.75, 1].forEach(u => el('text', { x: x(u), y: H - m.b + 18, 'text-anchor': 'middle', class: 't-mono', 'font-size': 11, fill: 'var(--muted)' }, svg, `${u * 100}%`));
-  el('text', { x: m.l, y: H - 4, class: 't-body', 'font-size': 12, fill: 'var(--muted)' }, svg, 'IT load u');
-  el('text', { x: 14, y: m.t + 4, class: 't-body', 'font-size': 12, fill: 'var(--muted)', transform: `rotate(-90 14 ${m.t + 4})`, 'text-anchor': 'end' }, svg, 'IT + cooling energy (relative)');
-  const us = Array.from({ length: 101 }, (_, k) => k / 100);
-  SET.forEach((s, k) => {
-    el('path', { d: us.map((u, j) => `${j ? 'L' : 'M'}${x(u).toFixed(1)} ${y(E(u, s)).toFixed(1)}`).join(' '), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.2, 'stroke-opacity': 0.7 }, svg);
-    el('text', { x: x(1) + 6, y: y(E(1, s)) + 4, class: 't-mono', 'font-size': 10.5, fill: 'var(--muted)' }, svg, `${s} °C`);
-  });
-  el('path', { d: us.map((u, j) => `${j ? 'L' : 'M'}${x(u).toFixed(1)} ${y(env(u)).toFixed(1)}`).join(' '), fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.6 }, svg);
-  // tangent lines at anchors (numerical slope of the envelope)
-  [0.1, 0.4, 0.7, 0.95].forEach(a => {
-    const h = 1e-3, sl = (env(a + h) - env(a - h)) / (2 * h), ic = env(a) - sl * a;
-    const ua = Math.max(0, a - 0.32), ub = Math.min(1, a + 0.32);
-    el('line', { x1: x(ua), y1: y(sl * ua + ic), x2: x(ub), y2: y(sl * ub + ic), stroke: 'var(--price)', 'stroke-width': 1.8, 'stroke-dasharray': '6 4' }, svg);
-    el('circle', { cx: x(a), cy: y(env(a)), r: 3.5, fill: 'var(--price)' }, svg);
-  });
-  const lx = W - m.r + 64;
-  el('line', { x1: lx, x2: lx + 22, y1: 40, y2: 40, stroke: 'var(--muted)', 'stroke-width': 1.2 }, svg);
-  el('text', { x: lx + 30, y: 44, class: 't-body', 'font-size': 12, fill: 'var(--muted)' }, svg, 'one setpoint');
-  el('line', { x1: lx, x2: lx + 22, y1: 64, y2: 64, stroke: 'var(--ink)', 'stroke-width': 2.6 }, svg);
-  el('text', { x: lx + 30, y: 68, class: 't-body', 'font-size': 12, fill: 'var(--ink)' }, svg, 'best setpoint');
-  el('line', { x1: lx, x2: lx + 22, y1: 88, y2: 88, stroke: 'var(--price)', 'stroke-width': 1.8, 'stroke-dasharray': '6 4' }, svg);
-  el('text', { x: lx + 30, y: 92, class: 't-body', 'font-size': 12, fill: 'var(--price)' }, svg, 'LP lines z ≥ αu + γ');
-})();
 </script>
 <script>
 (function () {
@@ -1371,6 +1288,9 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPlans(st);
     document.getElementById('back').disabled = state.step === 0;
     document.getElementById('next').disabled = state.step === steps.length - 1;
+    document.querySelectorAll('#dualDemo [data-nav="back"]').forEach(b => { b.disabled = state.step === 0; });
+    document.querySelectorAll('#dualDemo [data-nav="next"]').forEach(b => { b.disabled = state.step === steps.length - 1; });
+    document.querySelectorAll('#dualDemo [data-nav-label]').forEach(l => { l.textContent = `Step ${state.step + 1} of ${steps.length}`; });
   }
 
   function gapText(g) {
@@ -1592,6 +1512,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   document.getElementById('next').addEventListener('click', () => { stopPlay(); go(state.step + 1, true); });
   document.getElementById('back').addEventListener('click', () => { stopPlay(); go(state.step - 1, false); });
+  document.querySelectorAll('#dualDemo [data-nav="next"]').forEach(b => b.addEventListener('click', () => { stopPlay(); go(state.step + 1, true); }));
+  document.querySelectorAll('#dualDemo [data-nav="back"]').forEach(b => b.addEventListener('click', () => { stopPlay(); go(state.step - 1, false); }));
   document.getElementById('restart').addEventListener('click', () => { stopPlay(); go(0, false); });
   document.getElementById('play').addEventListener('click', togglePlay);
   const demoBox = document.getElementById('dualDemo');
