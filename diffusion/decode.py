@@ -4,7 +4,8 @@ The same rule as geo_ppo_planner.PPOPlannerPolicy.route (and so ForecastMeritPol
 admission='latest'): jobs in order of latest start (stable in arrival order); rigid jobs go to their origin; every
 other job goes to its highest-scoring site among those where it fits at its latest start with every job already
 queued or routed this epoch also at its latest start; a job admitted nowhere goes to the site whose latest-start
-schedule overflows least. The routed job is added to that site's profile before the next job is placed.
+schedule overflows least. On a top-k pruned instance, a job that fits at none of its candidate sites first goes to
+the site with the lowest estimated kg ('fallback_kg') where it fits. The routed job is added to that site's profile before the next job is placed.
 Deterministic given the scores (ties: lowest site index, as np.argmax).
 
     route = decode(inst, scores)        # scores (J, N): higher = better; -inf = not a candidate edge
@@ -35,6 +36,7 @@ def decode(inst, scores, return_fallbacks=False):
     lat = admission_profile(snap, n)
     cap = float(snap['cap'])
     sites = np.arange(N)
+    fb_kg = inst.get('fallback_kg')
     for k in np.argsort(jobs['ls'], kind='stable'):
         last = int(max(np.floor(jobs['ls'][k] + 1e-9), 0))
         span = int(np.ceil(jobs['dur'][k] - 1e-9))
@@ -45,6 +47,9 @@ def decode(inst, scores, return_fallbacks=False):
             s = np.where(fits, scores[k], -np.inf)
             if np.isfinite(s).any():
                 i = int(np.argmax(s))
+            elif fb_kg is not None and fits.any():        # pruned instance: cheapest site where it fits
+                fallbacks += 1
+                i = int(np.argmin(np.where(fits, fb_kg[k], np.inf)))
             else:
                 fallbacks += 1
                 i = int(np.argmin(lat[:, last:last + span].max(axis=1, initial=0.0) + jobs['size'][k, sites]))

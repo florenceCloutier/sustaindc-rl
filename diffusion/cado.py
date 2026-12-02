@@ -151,7 +151,8 @@ def main():
     opt = torch.optim.Adam(params, lr=args.lr)
     diff = BernoulliDiffusion()
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    json.dump({'args': {'hidden': cfg['args']['hidden'], 'layers': cfg['args']['layers'], 'agg': cfg['args'].get('agg', 'sum'), 'cado': vars(args)},
+    json.dump({'args': {'hidden': cfg['args']['hidden'], 'layers': cfg['args']['layers'], 'agg': cfg['args'].get('agg', 'sum'),
+                         'edge_kg': cfg['args'].get('edge_kg', False), 'cado': vars(args)},
                'commit': commit, 'init_config': cfg, 'n_train': len(train), 'n_val': len(val),
                'trainable_params': int(sum(q.numel() for q in params)),
                'assumptions': {'lora_alpha': '2 x rank', 'optimizer': 'Adam', 'reward_normalization': 'batch z-score'}},

@@ -83,6 +83,7 @@ def main():
     p.add_argument('--hidden', type=int, default=256)
     p.add_argument('--layers', type=int, default=12)
     p.add_argument('--agg', default='sum', choices=('sum', 'mean'), help="GNN aggregation (DIFUSCO: sum)")
+    p.add_argument('--edge_kg', action='store_true', help='per-job kg edge features (capacity-invariant)')
     p.add_argument('--lr', type=float, default=2e-4)
     p.add_argument('--weight_decay', type=float, default=1e-4)
     p.add_argument('--batch', type=int, default=16, help='graphs per step (DIFUSCO TSP-500/1000 used 8)')
@@ -104,7 +105,7 @@ def main():
               open(os.path.join(args.out, 'config.json'), 'w'), indent=1)
     print(f'train {len(train)} instances, val {len(val)} (decoding {len(val_eval)} per evaluation), device '
           f'{args.device}', flush=True)
-    model = EdgeDiffusionGNN(JOB_FEATS, SITE_FEATS, EDGE_FEATS, args.hidden, args.layers, agg=args.agg).to(args.device)
+    model = EdgeDiffusionGNN(JOB_FEATS, SITE_FEATS, EDGE_FEATS, args.hidden, args.layers, agg=args.agg, edge_kg=args.edge_kg).to(args.device)
     diff = BernoulliDiffusion()
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps)

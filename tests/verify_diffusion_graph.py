@@ -151,6 +151,38 @@ def main():
     check('split: v5eu (DE-LU clock) avoids the n5-clock test instants', not clash and len(keep_eu) > 0,
           f'{len(keep_eu)} starts')
 
+    # --- top-k pruning on a mixed-capacity fleet (n20): candidates = the job's k cheapest sites by estimated kg among
+    # its feasible ones; a job fitting at no candidate goes to the cheapest site where it fits -----------------------
+    from diffusion.graph import marginal_co2, admitted, jobs_block, snapshot
+    geo20, _ = make('n20')
+    pol20 = ForecastMeritPolicy()
+    random.seed(2)
+    np.random.seed(2)
+    geo20.reset(200, 10)
+    pol20.reset(geo20)
+    while not len(geo20.arrivals()):
+        geo20.route(pol20.route(geo20))
+        geo20.step({'route': None, 'starts': None, 'sites': None})
+    kk = 3
+    full, pr = build_instance(pol20, geo20), build_instance(pol20, geo20, k=kk)
+    fj, fi = full['edge_index']
+    pj, pi = pr['edge_index']
+    kgf = pr['fallback_kg']
+    ok = True
+    for k in range(full['job_size'].shape[0]):
+        cand = fi[fj == k]
+        best = cand[np.argsort(kgf[k, cand], kind='stable')[:kk]]
+        ok &= set(pi[pj == k]) == set(best)
+    caps = {c['datacenter_capacity_mw'] for c in geo20.site_configs}
+    check('graph: top-k pruning keeps each job\'s k cheapest feasible sites by estimated kg', ok,
+          f'k={kk}, {len(pj)} / {len(fj)} edges, capacities {sorted(caps)}')
+    # fallback: score only one (deliberately infeasible-looking) candidate per job; decoded sites must fit or be overflow
+    zero = np.full(pr['job_size'].shape, -np.inf)
+    zero[pj, pi] = 0.0
+    r, nfb = decode(pr, zero, return_fallbacks=True)
+    check('decoder: pruned instance decodes one site per job (fallback by kg)', len(r) == pr['job_size'].shape[0]
+          and (r >= 0).all(), f'{nfb} fallbacks')
+
     # --- label extraction: decode(B1 shares) == B1's own routing on one epoch -------------------------------------
     if not args.fast:
         from geo_scaling import make_method

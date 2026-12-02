@@ -14,6 +14,10 @@ timestep t. Graphs are batched by concatenation (node offsets), so no PyTorch Ge
 Opt-in deviation (agg='mean'): neighbour messages averaged over the node's degree instead of summed, so a site's
 input scale does not grow with the number of jobs routed per step (large fleets, top-k pruning concentrate edges).
 
+Opt-in (edge_kg=True): edge features 3-5 (marginal CO2 now / at best start / their difference, per unit of site
+load) are multiplied by feature 0 (the job's size at that site), i.e. the job's own kg rate: per unit load they scale
+with the site's capacity, which the homogeneous training fleets never vary.
+
 Deviations from DIFUSCO, forced by the problem: two node types (separate input embeddings for jobs and sites);
 input embeddings are linear on the graph.py features instead of TSP coordinate / distance sine embeddings; the noisy
 edge value is fed as a feature next to the edge features (DIFUSCO embeds it with a scalar sine embedding and adds it).
@@ -61,9 +65,9 @@ class GNNLayer(nn.Module):
 class EdgeDiffusionGNN(nn.Module):
     """f_theta(x_t, t, graph) -> (E, 2) logits of the clean edge state x0."""
 
-    def __init__(self, job_dim, site_dim, edge_dim, hidden=256, layers=12, time_dim=None, agg='sum'):
+    def __init__(self, job_dim, site_dim, edge_dim, hidden=256, layers=12, time_dim=None, agg='sum', edge_kg=False):
         super().__init__()
-        self.hidden, self.n_layers, self.agg = hidden, layers, agg
+        self.hidden, self.n_layers, self.agg, self.edge_kg = hidden, layers, agg, bool(edge_kg)
         td = time_dim or hidden // 2
         self.job_in = nn.Sequential(nn.Linear(job_dim, hidden), nn.ReLU(), nn.Linear(hidden, hidden))
         self.site_in = nn.Sequential(nn.Linear(site_dim, hidden), nn.ReLU(), nn.Linear(hidden, hidden))
@@ -81,7 +85,10 @@ class EdgeDiffusionGNN(nn.Module):
     def forward(self, g, x_t, t):
         """g: batched graph dict (see batch_graphs); x_t (E,) float in {0, 1}; t (B,) timesteps per graph."""
         h = torch.cat([self.job_in(g['job_feat']), self.site_in(g['site_feat'])], dim=0)[g['node_perm']]
-        e = self.edge_in(torch.cat([g['edge_feat'], x_t[:, None].float()], dim=1))
+        ef = g['edge_feat']
+        if self.edge_kg:    # per-job kg (size x per-unit-load marginal CO2) instead of per unit load: capacity-invariant
+            ef = torch.cat([ef[:, :3], ef[:, 3:6] * ef[:, :1]], dim=1)
+        e = self.edge_in(torch.cat([ef, x_t[:, None].float()], dim=1))
         temb = self.time_embed(timestep_embedding(t, self.hidden))[g['edge_graph']]          # (E, td)
         for layer, tl, ol in zip(self.layers, self.time_layers, self.out_layers):
             h_upd, e_upd = layer(h, e, g['src'], g['dst'])
