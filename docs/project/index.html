@@ -341,7 +341,13 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="chapter" id="built-on">
   <h2><span class="num-h">2</span>What we built on</h2>
   <div class="prose">
-    <p><b>SustainDC</b> [1] is an open benchmark (Hewlett Packard Enterprise; NeurIPS 2024 Datasets &amp; Benchmarks) of coupled Gymnasium environments for one datacenter, in 15-minute steps: workload scheduling, a datacenter model (rack-level IT power with CPU and fan curves that depend on inlet temperature and load; CRAC fans, chiller, pumps and cooling tower, driven by the CRAC setpoint) and a battery. It ships workload traces, weather and carbon-intensity data, and MARL baselines through the HARL library [2].</p>
+    <p><b>SustainDC</b> [1] is an open benchmark (Hewlett Packard Enterprise; NeurIPS 2024 Datasets &amp; Benchmarks) that models one datacenter in 15-minute steps. It is built from three separate Gymnasium environments, one per control decision, each with its own agent, observations and reward. They are <i>coupled</i> because each step runs them in a fixed order and each one’s output is the next one’s input:</p>
+    <ol>
+      <li><b>Workload scheduling.</b> Decides how much of the flexible work to run now or defer. Its output is the IT utilization actually run this step.</li>
+      <li><b>Datacenter.</b> Takes that utilization and the agent’s CRAC setpoint, and computes the power drawn: rack-level IT power (CPU and fan curves that depend on inlet temperature and load) plus cooling (CRAC fans, chiller, pumps, cooling tower). Its output is the total facility power.</li>
+      <li><b>Battery.</b> Takes that facility power and decides whether to charge, discharge or idle. Its output is the net draw from the grid, which sets the step’s carbon.</li>
+    </ol>
+    <p>All three read the same weather, carbon-intensity and workload traces, so a decision upstream (deferring work, say) changes what the cooling and battery agents see. (In our grid simulator the first environment is bypassed: each site’s utilization comes from the jobs routed to it.) SustainDC ships those traces and MARL baselines through the HARL library [2].</p>
     <p><b>DCcluster-Opt</b> [3] (HPE's sustain-cluster) provides multi-region data (Electricity Maps CI, Open-Meteo weather for 15 regions) and the Alibaba 2020 GPU job trace with its sizing and deadline rules.</p>
     <p>We kept SustainDC's physics and interfaces and changed or added the following:</p>
   </div>
