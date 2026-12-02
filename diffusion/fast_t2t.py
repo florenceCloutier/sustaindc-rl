@@ -41,13 +41,14 @@ class BernoulliDiffusion:
         return (1 - x0) * Qb[:, 0, 1] + x0 * Qb[:, 1, 1]
 
     def sample(self, x0, t, gen):
-        return torch.bernoulli(self.p1(x0, t), generator=gen)
+        """x_t ~ q(. | x0), drawn with a CPU generator (reproducible on any device) and returned on x0's device."""
+        return torch.bernoulli(self.p1(x0.cpu(), t.cpu()), generator=gen).to(x0.device)
 
 
 def consistency_loss(model, diff, g, x0, gen, alpha=ALPHA):
     """Fast T2T's two-level consistency loss on a batch (per-graph t)."""
     B = int(g['edge_graph'].max()) + 1
-    t = torch.randint(1, diff.T + 1, (B,), generator=gen).to(x0.device)
+    t = torch.randint(1, diff.T + 1, (B,), generator=gen).to(x0.device)          # CPU generator, then device
     t2 = torch.clamp((alpha * t.float()).long(), min=1)
     te, t2e = t[g['edge_graph']], t2[g['edge_graph']]
     x_t, x_t2 = diff.sample(x0, te, gen), diff.sample(x0, t2e, gen)
