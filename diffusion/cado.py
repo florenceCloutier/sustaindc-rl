@@ -36,10 +36,10 @@ import torch.nn as nn
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from diffusion.decode import decode, scores_from_heatmap  # noqa: E402
 from diffusion.evaluator import evaluate, evaluator_name  # noqa: E402
-from diffusion.fast_t2t import BernoulliDiffusion  # noqa: E402
+from diffusion.fast_t2t import BernoulliDiffusion, infer  # noqa: E402
 from diffusion.model import batch_graphs  # noqa: E402
 from diffusion.policy import load_model  # noqa: E402
-from diffusion.train import evaluate_decoded, load_split  # noqa: E402
+from diffusion.train import load_split  # noqa: E402
 
 
 class LoRALinear(nn.Module):
@@ -116,6 +116,40 @@ def rollout(model, diff, g, steps, gen):
     return a, p, logp
 
 
+_SETS = {}          # instance lists shared with the scoring workers (set before the fork, read-only there)
+
+
+def _cost(task):
+    """(evaluator cost, route) of one instance: task = (set, index, evaluator, what), what = a stored route's key
+    ('b1_route' / 'merit_route') or edge scores to decode."""
+    name, idx, ev, what = task
+    x = _SETS[name][idx]
+    r = x[what] if isinstance(what, str) else decode(x, scores_from_heatmap(x, what))
+    return evaluate(x, r, ev)[0], r
+
+
+def validate(model, diff, mapper, val_label, val_merit, device, ev, steps=1, bs=16):
+    """train.evaluate_decoded on _SETS['val'] with the decoding and costing spread over the workers; label and merit
+    costs precomputed (they do not change). Same metrics."""
+    val = _SETS['val']
+    model.eval()
+    tasks = []
+    with torch.no_grad():
+        for k in range(0, len(val), bs):
+            g, sl = batch_graphs(val[k:k + bs], device)
+            p = infer(model, diff, g, steps, seed=0).cpu().numpy()
+            tasks += [('val', k + j, ev, p[a:b]) for j, (a, b) in enumerate(sl)]
+    model.train()
+    out = mapper(_cost, tasks)
+    c = np.array([o[0] for o in out])
+    lab, mer = np.asarray(val_label), np.asarray(val_merit)
+    gaps = c - lab
+    return {'gap_kg': float(np.mean(gaps)), 'gap_rel': float(np.mean(gaps / lab)), 'vs_merit_kg': float(np.mean(c - mer)),
+            'better_than_label': float(np.mean(gaps < -1e-9)), 'better_than_merit': float(np.mean(c - mer < -1e-9)),
+            'label_agreement': float(np.mean([np.mean(o[1] == x['b1_route']) for o, x in zip(out, val)])),
+            'merit_label_agreement': float(np.mean([np.mean(x['merit_route'] == x['b1_route']) for x in val]))}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--init', required=True, help='supervised run dir (diffusion/train.py)')
@@ -136,6 +170,8 @@ def main():
     p.add_argument('--val_frac', type=float, default=0.1)
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
+    p.add_argument('--workers', type=int, default=1,
+                   help='processes for decoding + evaluator costs (the CPU bottleneck); results identical to 1')
     args = p.parse_args()
     args.alpha = args.alpha if args.alpha is not None else 2.0 * args.rank
     torch.manual_seed(args.seed)
@@ -144,8 +180,16 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     train, val, files = load_split(args.data, args.scenarios, args.val_frac)
     val_eval = [val[k] for k in rng.permutation(len(val))[:args.eval_max]]
-    for x in train:                                   # label costs once (the LCR baseline)
-        x['_label_cost'] = evaluate(x, x['b1_route'], args.evaluator)[0]
+    _SETS.update(train=train, val=val_eval)
+    pool = None
+    if args.workers > 1:                              # fork before CUDA is initialized; workers only use numpy
+        import multiprocessing as mp
+        pool = mp.get_context('fork').Pool(args.workers)
+    mapper = (lambda f, it: pool.map(f, it, chunksize=4)) if pool else (lambda f, it: list(map(f, it)))
+    for x, (c, _) in zip(train, mapper(_cost, [('train', k, args.evaluator, 'b1_route') for k in range(len(train))])):
+        x['_label_cost'] = c                          # label costs once (the LCR baseline)
+    val_label = [c for c, _ in mapper(_cost, [('val', k, args.evaluator, 'b1_route') for k in range(len(val_eval))])]
+    val_merit = [c for c, _ in mapper(_cost, [('val', k, args.evaluator, 'merit_route') for k in range(len(val_eval))])]
     model, cfg = load_model(args.init, args.device)
     params = hybrid_finetune(model, args.rank, args.alpha)
     model.to(args.device)                              # the new LoRA parameters are created on the CPU
@@ -159,7 +203,7 @@ def main():
                'assumptions': {'lora_alpha': '2 x rank', 'optimizer': 'Adam', 'reward_normalization': 'batch z-score'}},
               open(os.path.join(args.out, 'config.json'), 'w'), indent=1)
     log = open(os.path.join(args.out, 'metrics.jsonl'), 'a')
-    m0 = evaluate_decoded(model, diff, val_eval, args.device, args.evaluator, steps=args.steps)
+    m0 = validate(model, diff, mapper, val_label, val_merit, args.device, args.evaluator, steps=args.steps)
     best = m0['gap_kg']
     log.write(json.dumps({'epoch': 0, **m0}) + '\n')
     print({'epoch': 0, **m0}, flush=True)
@@ -169,15 +213,13 @@ def main():
     for ep in range(1, args.epochs + 1):
         rewards = []
         for b0 in range(0, args.samples_per_epoch, args.batch):
-            batch = [train[k] for k in rng.choice(len(train), args.batch, replace=False)]
+            idx = rng.choice(len(train), args.batch, replace=False)
+            batch = [train[k] for k in idx]
             g, sl = batch_graphs(batch, args.device)
             a, pfin, logp = rollout(model, diff, g, args.steps, gen)
             a_np, p_np = a.cpu().numpy(), pfin.detach().cpu().numpy()
-            R = []
-            for x, (s, e) in zip(batch, sl):
-                r = decode(x, scores_from_heatmap(x, a_np[s:e] + 1e-3 * p_np[s:e]))
-                R.append(-(evaluate(x, r, args.evaluator)[0] - x['_label_cost']))
-            R = np.array(R)
+            out = mapper(_cost, [('train', int(k), args.evaluator, a_np[s:e] + 1e-3 * p_np[s:e]) for k, (s, e) in zip(idx, sl)])
+            R = np.array([-(c - x['_label_cost']) for (c, _), x in zip(out, batch)])
             rewards.append(R.mean())
             Rn = torch.tensor((R - R.mean()) / (R.std() + 1e-8), dtype=torch.float32, device=args.device)
             loss = -(Rn * logp).mean()
@@ -187,7 +229,7 @@ def main():
             opt.step()
         row = {'epoch': ep, 'reward_mean': float(np.mean(rewards)), 'seconds': time.time() - t0}
         if ep % args.eval_every == 0 or ep == args.epochs:
-            m = evaluate_decoded(model, diff, val_eval, args.device, args.evaluator, steps=args.steps)
+            m = validate(model, diff, mapper, val_label, val_merit, args.device, args.evaluator, steps=args.steps)
             row.update(m)
             torch.save(plain_state(model), os.path.join(args.out, 'last.pt'))
             if m['gap_kg'] < best:
