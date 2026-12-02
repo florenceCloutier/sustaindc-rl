@@ -94,3 +94,6 @@ html_theme_options = {
 
 #numbered figures
 numfig = True
+
+# Hypothesis: highlight text and leave inline comments on the published site
+html_js_files = [("https://hypothes.is/embed.js", {"async": "async"})]
