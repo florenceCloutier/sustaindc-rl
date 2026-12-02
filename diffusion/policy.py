@@ -7,6 +7,7 @@ battery and cooling are left to the per-site LP stage, unchanged. Opt-in: method
 
     diffusion[_s<steps>][_gs<rewrites>][_k<top-k>]      with --diffusion_model <run dir> (config.json, best.pt)
     diffusion_cado[...]                                  with --diffusion_model_cado <run dir>
+    ..._h<pct>                                           admission headroom (decode.py), e.g. _h95
 
 Rewrites (Fast T2T's gradient search) are accepted only when the evaluator (edf, offline from the instance) says the
 decoded routing got cheaper, as Fast T2T keeps the best solution. stats['stage1_s'] = model + decoding time per step;
@@ -38,16 +39,18 @@ def load_model(run_dir, device='cpu', name='best.pt'):
 
 
 class DiffusionRouterPolicy(_ForecastLoop):
-    def __init__(self, model_dir, steps=1, rewrites=0, k=None, device=None, seed=0, **kw):
+    def __init__(self, model_dir, steps=1, rewrites=0, k=None, device=None, seed=0, headroom=1.0, **kw):
         super().__init__(**kw)
         self.device = device or ('cuda' if torch.cuda.is_available() else 'cpu')
         self.model, self.cfg = load_model(model_dir, self.device)
         self.diff = BernoulliDiffusion()
         self.steps, self.rewrites, self.k, self.seed = int(steps), int(rewrites), k, int(seed)
+        self.headroom = float(headroom)
 
     def reset(self, geo):
         super().reset(geo)
-        self.stats.update({'model_s': [], 'decode_s': [], 'rewrites_accepted': 0})
+        self.stats.update({'model_s': [], 'decode_s': [], 'rewrites_accepted': 0, 'decode_flags': []})
+        self.job_flags = {}             # job id -> decoder flag (decode.py return_flags) of its routing
 
     def route(self, geo):
         t0 = time.time()
@@ -61,17 +64,19 @@ class DiffusionRouterPolicy(_ForecastLoop):
         p = infer(self.model, self.diff, g, self.steps, seed=self.seed + geo.t).cpu().numpy()
         self.stats['model_s'].append(time.time() - tm)
         td = time.time()
-        route = decode(inst, scores_from_heatmap(inst, p))
+        route, flags = decode(inst, scores_from_heatmap(inst, p), headroom=self.headroom, return_flags=True)
         if self.rewrites:
             best = evaluate(inst, route)[0]
             for r in range(self.rewrites):
                 x0 = edge_labels(inst, route).to(self.device)
                 p2 = guided_rewrite(self.model, self.diff, g, x0, seed=self.seed + 1000 * (r + 1) + geo.t).cpu().numpy()
-                cand = decode(inst, scores_from_heatmap(inst, p2))
+                cand, cflags = decode(inst, scores_from_heatmap(inst, p2), headroom=self.headroom, return_flags=True)
                 c = evaluate(inst, cand)[0]
                 if c < best - 1e-9:
-                    best, route = c, cand
+                    best, route, flags = c, cand, cflags
                     self.stats['rewrites_accepted'] += 1
+        self.stats['decode_flags'].append(np.bincount(flags, minlength=4).tolist())
+        self.job_flags.update(zip(np.asarray(arr).tolist(), flags.tolist()))
         self.stats['decode_s'].append(time.time() - td)
         self.stats['stage1_s'].append(time.time() - t0)
         return route

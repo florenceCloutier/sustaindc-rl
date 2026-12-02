@@ -44,7 +44,7 @@ Methods (all on the same episode: same jobs, CI and weather for a given seed):
                                train_geo_ppo_planner.py): their forecasts, admission and per-site LP execution
     merit_fc                   the same loop with merit routing (lowest marginal CO2 now among admitted sites): the
                                routing-only reference
-    diffusion[_cado][_s<n>][_gs<r>][_k<k>]  the Fast T2T router (diffusion/policy.py) in the same loop: n consistency
+    diffusion[_cado][_s<n>][_gs<r>][_k<k>][_h<pct>]  the Fast T2T router (diffusion/policy.py) in the same loop: n consistency
                                steps (default 1), r guided rewrites, top-k edge pruning; model from --diffusion_model
                                (supervised) or --diffusion_model_cado
     <router>+jmpc              an unmodified router (greedy_ci, merit, ppo:<run_dir>, ...) with jmpc (geo_jmpc.py) as
@@ -207,14 +207,16 @@ def make_method(name, args):
     if name == 'merit_fc':
         from geo_ppo_planner import ForecastMeritPolicy
         return 'policy', ForecastMeritPolicy(workers=args.workers, **kw)
-    m = re.fullmatch(r'diffusion(_cado)?(?:_s(\d+))?(?:_gs(\d+))?(?:_k(\d+))?', name)
+    m = re.fullmatch(r'diffusion(_cado)?(?:_s(\d+))?(?:_gs(\d+))?(?:_k(\d+))?(?:_h(\d+))?', name)
     if m:   # the Fast T2T router (diffusion/policy.py): learned stage 1, the planners' admission and LP execution
         from diffusion.policy import DiffusionRouterPolicy
         model_dir = args.diffusion_model_cado if m.group(1) else args.diffusion_model
         if not model_dir:
             raise ValueError(f'{name}: pass --diffusion_model{"_cado" if m.group(1) else ""} <run dir>')
         return 'policy', DiffusionRouterPolicy(model_dir, steps=int(m.group(2) or 1), rewrites=int(m.group(3) or 0),
-                                               k=int(m.group(4)) if m.group(4) else None, workers=args.workers)
+                                               k=int(m.group(4)) if m.group(4) else None,
+                                               headroom=int(m.group(5)) / 100 if m.group(5) else 1.0,
+                                               workers=args.workers)
     if name.startswith('ppo_fc:'):
         from geo_ppo_planner import PPOPlannerPolicy
         return 'policy', PPOPlannerPolicy.load(name[len('ppo_fc:'):], workers=args.workers, **kw)
@@ -277,6 +279,8 @@ def run_method(geo, name, args, start=None, log_path=None):
                          ('decision_seconds', 'stage1_s', 'stage2_s', 'joint_s', 'dw_site_s', 'dw_master_s',
                           'dw_wall_s', 'dw_rounds', 'joint_vars') if st.get(k)}
         out['timing']['setup_lines_s'] = st.get('setup_lines_s')
+        if st.get('decode_flags'):      # diffusion router: jobs per decoder outcome (diffusion/decode.py flags 0-3)
+            out['decode_flags'] = np.sum(st['decode_flags'], axis=0).astype(int).tolist()
         out['workers'] = int(getattr(m, 'workers', 1))
     log = geo.step_log()
     if log is not None and getattr(args, 'trace_dir', None):
