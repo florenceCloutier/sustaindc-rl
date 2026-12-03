@@ -16,6 +16,9 @@ Names:
     dccluster5, us4, eu_asia   the fixed sets of geo_hardness.py (one default site per region)
     dcc15                      every imported region once (default variant)
     n<N>[h][s<seed>]           N sites as above, e.g. n50, n200s3, n20h (homogeneous)
+    v5eu, v4us, v5za           opt-in training fleets for the diffusion router: the regions n5 lacks, sites drawn
+                               like n5's (make_sites: 0.5 / 1 / 2 MW, ...), seeds chosen so each fleet totals 5 MW
+                               like n5 (VARIANT_SETS); together with n5 every imported region appears
 
     from geo_scenarios import site_configs
     sites = site_configs('n50', year=2023)          # list of GeoJobsDC site dicts
@@ -31,6 +34,13 @@ FIXED_SETS = {
     'dccluster5': ['US-CAL-CISO', 'DE-LU', 'CL-SIC', 'SG', 'AU-NSW'],      # DCcluster-Opt's evaluation cluster
     'us4': ['US-CAL-CISO', 'US-NY-NYIS', 'US-TEX-ERCO', 'US-MIDA-PJM'],
     'eu_asia': ['DE-LU', 'GB', 'JP-TK', 'KR', 'SG'],
+}
+# region sets with seeded site variants (make_sites): n5 = AU-NSW, AU-VIC, BR-SP, CA-ON, CL-SIC; these cover the rest.
+# Seeds chosen so each fleet totals 5 MW like n5 (similar arrivals per epoch, so B1 stays under its solve limit).
+VARIANT_SETS = {
+    'v5eu': (['DE-LU', 'GB', 'JP-TK', 'KR', 'SG'], 11),
+    'v4us': (['US-CAL-CISO', 'US-MIDA-PJM', 'US-NY-NYIS', 'US-TEX-ERCO'], 2),
+    'v5za': (['ZA', 'GB', 'KR', 'US-NY-NYIS', 'AU-VIC'], 3),
 }
 CAPACITIES_MW = (0.5, 1.0, 2.0)
 DC_CONFIGS = ('dc_config.json', 'dc_config_efficient.json', 'dc_config_legacy.json')
@@ -82,6 +92,9 @@ def site_configs(name, year=2023):
         return [default_site(r, year) for r in FIXED_SETS[name]]
     if name == 'dcc15':
         return [default_site(r, year) for r in dcc_regions(year)]
+    if name in VARIANT_SETS:
+        regions, seed = VARIANT_SETS[name]
+        return make_sites(len(regions), seed=seed, year=year, regions=regions)
     m = re.fullmatch(r'n(\d+)(h?)(?:s(\d+))?', name)
     if not m:
         raise ValueError(f'Unknown scenario {name!r}: {list(FIXED_SETS)}, dcc15 or n<N>[h][s<seed>]')
