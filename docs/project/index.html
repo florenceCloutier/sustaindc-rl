@@ -832,29 +832,26 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
       <tbody>
         <tr><td>MPC, unbundled</td><td class="n">19</td><td class="tbd">× time limit</td><td class="tbd">×</td><td class="tbd">×</td><td class="tbd">×</td></tr>
         <tr><td>MPC, bundled per class</td><td class="n">0.23</td><td class="n">2.60</td><td class="n">13</td><td class="n">52</td><td class="tbd">× time limit</td></tr>
-        <tr class="ours"><td>Dual, bundled per class, measured (ours)</td><td class="n">0.54</td><td class="n">1.35</td><td class="n">3.00</td><td class="n">6.26</td><td class="n">59</td></tr>
-        <tr class="ours"><td>Dual, bundled per class, one core per site, computed (ours)</td><td class="n">0.52</td><td class="n">1.05</td><td class="n">1.35</td><td class="n">1.94</td><td class="n">5.80</td></tr>
-        <tr class="ours"><td>Dual, subgradient, measured (ours)</td><td class="n">3.54</td><td class="n">3.79</td><td class="n">7.68</td><td class="n">16</td><td class="n">93</td></tr>
-        <tr class="ours"><td>Dual, subgradient, one core per site, computed (ours)</td><td class="n">4.06</td><td class="n">5.05</td><td class="n">6.34</td><td class="n">10</td><td class="n">13</td></tr>
+        <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="n">0.54</td><td class="n">1.35</td><td class="n">3.00</td><td class="n">6.26</td><td class="n">59</td></tr>
+        <tr class="ours"><td>Dual, subgradient (ours)</td><td class="n">3.54</td><td class="n">3.79</td><td class="n">7.68</td><td class="n">16</td><td class="n">93</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="n">0.12</td><td class="n">1.08</td><td class="n">1.69</td><td class="n">2.97</td><td class="n">17</td></tr>
         <tr><td>Merit</td><td class="n">0.04</td><td class="n">0.43</td><td class="n">1.17</td><td class="n">2.68</td><td class="n">39</td></tr>
       </tbody>
     </table>
   </div>
-  <p class="eq-note">The computed row covers routing (stage 1) only: per step, the sum over rounds of the slowest site's solve plus the master solves.</p>
 
   <figure class="card" id="fig-scaling">
     <div class="legend-row" id="scaleLegend" aria-hidden="true"></div>
     <div class="scroll-x"><svg id="scaleChart" viewBox="0 0 860 380" role="img" aria-label="Decision time per step against the number of datacenters, log–log, for each planner, with the 15-minute budget"></svg></div>
-    <figcaption><b>Figure 4. Decision time per step against grid size</b> (log–log; from Table 2, plus the regional MPC of <a href="#alternatives">Section 6</a>). Above the dotted line a step takes longer than the 15 minutes it plans for; × marks a planner whose step hit that limit. The joint LPs grow fastest and stop finishing; dual's coordination, with one core per site, grows the slowest.</figcaption>
+    <figcaption><b>Figure 4. Decision time per step against grid size</b> (log–log; from Table 2, plus the regional MPC of <a href="#alternatives">Section 6</a>). Above the dotted line a step takes longer than the 15 minutes it plans for; × marks a planner whose step hit that limit. The joint LPs grow fastest and stop finishing; dual and the diffusion router stay well under the budget at 500 sites.</figcaption>
   </figure>
 
   <div class="prose">
     <h3>Takeaways</h3>
     <ul>
       <li><b>Every router cuts CO₂ and missed deadlines.</b> Against running each job at its origin: 16–32% less CO₂ and 91–99% fewer unfinished tasks, at every size.</li>
-      <li><b>At 500 datacenters the joint LPs do not finish; dual does.</b> Dual makes the same routing as MPC, bundled per class wherever both run (within 0.3% CO₂), and at 500 sites gives −23.4% CO₂ and −99.2% unfinished tasks in 59 s per step, or 5.8 s with one core per site.</li>
-      <li><b>The subgradient dual needs no master LP and gives nearly the same result.</b> Its CO₂ is within 0.8 points of the Dantzig–Wolfe dual at every size (−23.6% at 500 sites), but it is slower: 93 s per step at 500 sites on 32 cores, 13 s with one core per site.</li>
+      <li><b>At 500 datacenters the joint LPs do not finish; dual does.</b> Dual makes the same routing as MPC, bundled per class wherever both run (within 0.3% CO₂), and at 500 sites gives −23.4% CO₂ and −99.2% unfinished tasks in 59 s per step.</li>
+      <li><b>The subgradient dual needs no master LP and gives nearly the same result.</b> Its CO₂ is within 0.8 points of the Dantzig–Wolfe dual at every size (−23.6% at 500 sites), but it is slower: 93 s per step at 500 sites, against 59 s.</li>
       <li><b>The diffusion router is closest to its teacher on small grids.</b> At 5 sites it reaches −29.6% CO₂ (its teacher, MPC unbundled, −32.2%) in 0.12 s per step instead of 19 s. On larger grids it stays ahead of merit (by 5.8 points at 500 sites) but behind dual (1.7 points at 500), in 17 s per step at 500 sites.</li>
       <li><b>Its missed deadlines come mostly from one seed.</b> At 500 sites, seed 1 accounts for 30,467 of its 30,479 late jobs: a burst of arrivals when the grid was nearly full (in a diagnostic run, about 70% of the late jobs fit at no site before their deadline). A router that sees only the current step's jobs cannot leave room for such a burst; the planners that use forecast arrivals can.</li>
     </ul>
@@ -1018,8 +1015,7 @@ document.addEventListener('DOMContentLoaded', () => {
     { name: 'MPC, bundled per class', color: 'var(--c2)', mark: 'circle', v: [0.23, 2.60, 13, 52], fail: 500 },
     { name: 'Regional MPC', color: 'var(--c5)', mark: 'square', v: [0.22, 1.76, 2.93, 5.99, 84] },
     { name: 'Merit', color: 'var(--no)', mark: 'circle', v: [0.04, 0.43, 1.17, 2.68, 39] },
-    { name: 'Dual, measured (ours)', color: 'var(--c1)', mark: 'up', v: [0.54, 1.35, 3.00, 6.26, 59] },
-    { name: 'Dual, one core per site, computed (ours)', color: 'var(--c1)', mark: 'up', open: true, dash: '6 4', v: [0.52, 1.05, 1.35, 1.94, 5.80] },
+    { name: 'Dual (ours)', color: 'var(--c1)', mark: 'up', v: [0.54, 1.35, 3.00, 6.26, 59] },
     { name: 'Diffusion router (ours)', color: 'var(--c3)', mark: 'down', v: [0.12, 1.08, 1.69, 2.97, 17] },
   ];
   const svg = document.getElementById('scaleChart');
