@@ -74,9 +74,10 @@ Fast T2T (Thinklab-SJTU/Fast-T2T, MIT); CADO (arXiv 2602.08210) has no released 
   marginal-CO2 surrogate in place of the TSP distance term.
 * Training: AdamW lr 2e-4, weight decay 1e-4, cosine decay, gradient clipping 1.0; checkpoint selection by decoded
   evaluator cost on held-out training episodes.
-* CADO (planned): REINFORCE over the denoising steps, label-centered reward -(decoded cost - label cost), LoRA rank 2
-  on the input layer and the first 11 GNN layers, full fine-tuning of the last GNN layer and the output layer, lr 1e-5.
-  **Assumptions** (unstated in the paper): LoRA alpha = 2 x rank = 4, Adam.
+* CADO (`diffusion/cado.py`): REINFORCE over the denoising steps, label-centered reward -(decoded cost - label cost),
+  LoRA rank 2 on the input layer and the first 11 GNN layers, full fine-tuning of the last GNN layer and the output
+  layer, lr 1e-5. **Assumptions** (unstated in the paper): LoRA alpha = 2 x rank = 4, Adam. The reported model uses
+  the capacity-priced cost (`--evaluator priced_b0.5`) in the reward; see Results.
 
 ### Deviations
 
@@ -85,9 +86,80 @@ Fast T2T (Thinklab-SJTU/Fast-T2T, MIT); CADO (arXiv 2602.08210) has no released 
 * Rewrite cost term: expected marginal CO2 of the routing (per job, probabilities normalized over its edges).
 * Gradient clipping (1.0) added for stability.
 
+## Results: diffusion + CADO (capacity-priced reward)
+
+### Model
+
+* **Reward.** CADO's per-epoch cost is the `edf` evaluator plus a look-ahead charge for the cheap capacity a routing
+  uses up (`evaluator.evaluate_priced`, `capacity_prices`). At each step of the window the fleet's expected load is
+  max(committed load, 0.5 x total capacity). Filling sites in merit order up to that load gives a clearing rate; each
+  MW used at a site cheaper than the clearing site is charged the difference (0 at sites above it). The charge is
+  weighted by beta = 0.5. It needs only the instance, so the label files are used unchanged.
+* **Why this reward** (`diffusion/reward_check.py`, `reward_check_report.py`). The check covered 40 epochs of 10
+  training episodes on n5, v5eu, v4us and v5za. Each epoch had about 7.6 distinct routings: B1, merit, the supervised
+  router and 5 CADO samples. Each was replayed 12 h in the real simulator, with the router continuing to route.
+  Share of routing pairs ordered like the replay (0.5 = chance):
+
+  | reward | 3 h | 6 h | 12 h |
+  |---|---:|---:|---:|
+  | `edf` (original CADO reward) | 0.60 | 0.46 | 0.47 |
+  | `priced_b0.5` | 0.65 | 0.54 | 0.53 |
+  | ceiling (merit-continuation replay as predictor) | 0.66 | 0.57 | 0.61 |
+
+  Per-epoch paired difference (priced - edf): +0.05 (t = 1.6) at 3 h, +0.08 (t = 2.0) at 6 h, +0.06 (t = 1.5) at 12 h.
+  The ceiling is low because one epoch's routing changes the next 6-12 h by only about 1.5% of CO2.
+* **Training.** Initialized from the supervised model `sup_v1`; 6,546 training / 752 validation instances (n5, v5eu,
+  v4us, v5za labels); 512 samples per epoch, batch 64, 700 epochs. Decoding and costing run in 9 worker processes
+  (`--workers 9`; results identical to serial). 58 min on 1 GPU (Mila), commit 54862ad, model
+  `results_cluv/diffusion/models/cado_priced`.
+  * Continuing for 700 more epochs (`cado_priced_c`) left validation flat and test CO2 unchanged at n5 / n20 (-25.9%
+    vs -26.0% at n20), so the 700-epoch model is the one reported.
+
+### Test results (July-day episodes, seeds 1-3)
+
+Settings match the scaling runs: `geo_scaling.py --year 2023 --month 6 --days 1 --util 0.5 --seed 1|2|3
+--time_limit 900`, `--workers` 4 at n5 and 32 otherwise, per-site LP stage 2. Method `diffusion_cado_s1`: 1
+consistency step, no guided rewrite. n50 / n100 / n500 add top-8 edge pruning (`_k8`). Conventions follow
+`experiments/geo_scaling_v1` (the baselines' table): CO2 change = ratio of the 3-seed totals vs Origin (Origin from
+that table's `runs.csv`); missed deadlines = `sla_violations` (jobs that missed their deadline); decision time = mean
+wall-clock seconds per 15-min step over the 96 steps.
+
+| fleet | CO2, t/day | CO2 vs Origin | missed deadlines / day | decision time / step (s) |
+|---|---:|---:|---:|---:|
+| n5 | 8.34 | -29.6% | 94 | 0.12 |
+| n20 | 46.73 | -25.9% | 327 | 1.08 |
+| n50 | 123.41 | -27.0% | 889 | 1.69 |
+| n100 | 247.89 | -25.3% | 1,404 | 2.97 |
+| n500 | 1,188.99 | -21.7% | 10,160 | 17.05 |
+
+Per seed (1 / 2 / 3):
+
+| fleet | CO2 vs Origin | missed deadlines | decision time (s) |
+|---|---|---|---|
+| n5 | -20.7 / -37.1 / -32.5% | 279 / 2 / 0 | 0.12 / 0.10 / 0.15 |
+| n20 | -24.1 / -26.7 / -27.3% | 977 / 3 / 2 | 0.99 / 0.81 / 1.43 |
+| n50 | -24.3 / -26.9 / -29.8% | 1,743 / 0 / 924 | 1.70 / 1.31 / 2.07 |
+| n100 | -22.4 / -25.1 / -28.5% | 4,055 / 97 / 59 | 2.84 / 2.40 / 3.66 |
+| n500 | -18.9 / -22.4 / -24.2% | 30,467 / 11 / 1 | 15.06 / 12.24 / 23.85 |
+
+* **Missed deadlines come mostly from seed 1.** At n500, a diagnostic run of the supervised router on seed 1
+  (`diffusion/diag_late.py`) traced its misses to one burst of arrivals in episode hour 2, when the fleet was nearly
+  full. About 70% of the late jobs fit at no site before their deadline. A router that sees only the current step's
+  jobs cannot leave room for such a burst; the planners that use forecast arrivals over 12 h can.
+* **Timing.** All diffusion runs used CPUs on nibi and Mila. The baselines' table was run on narval, also on 32
+  cores but on different processors, so small timing differences are not meaningful.
+* **Statistics.** Three seeds; differences under about 1 point of CO2 are within seed-to-seed noise.
+* Raw case files: `results_cluv/geo_scaling_runs/diffusion_v2/cado_priced/cado/case_n<size>_m6_u0.5_n0.0_s<seed>.json`
+  (n5 on Mila; n20-n500 on nibi).
+
 ## Compute
 
 * Labels: 1 CPU per episode, cluv round-robin over narval / nibi / mila (`scripts/cluv/submit_labels.sh`).
+* CADO (reported model): `NAME=cado_priced MODULE=diffusion.cado CPUS=10 HOURS=6 ARGS="--init
+  results_cluv/diffusion/models/sup_v1 --evaluator priced_b0.5 --epochs 700 --workers 9" bash
+  scripts/cluv/submit_train.sh`.
+* Reward check: `bash scripts/cluv/submit_reward_check.sh` (20 one-CPU jobs, 25 min - 3.5 h each), then
+  `python -m diffusion.reward_check_report results_cluv/diffusion/reward_check/v1`.
 * GPU: opt-in CUDA build (`--extra cu118`, `.venv-cu118`, `scripts/cluv/gpu_env.sh`); CPU torch stays the default.
 * The Mila login node is heavily throttled for torch (a 3200x64x64 matmul takes 6 ms): run training and tests on
   compute nodes.
