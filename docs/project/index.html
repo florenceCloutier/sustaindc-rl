@@ -607,37 +607,80 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   <h3 id="diffusion">5.5 Routing: the diffusion router</h3>
   <div class="prose">
     <p>The second router learns to route. Its teacher is <i>MPC, unbundled</i>: the joint LP of <a href="#dual">Section 5.3</a> with one item per job instead of bundles, the most detailed of our central planners. Its size grows with jobs × sites and it runs out of memory beyond a handful of sites. We run it on small training grids, record its routing at every step, and train a graph diffusion model to reproduce it. At test time the model routes a step's jobs in one or two forward passes, on grids up to 500 sites.</p>
-    <p>The approach is not ours. <b>DIFUSCO</b> <a href="#ref-7" class="cite">[7]</a> solves combinatorial problems (travelling salesman, independent sets) with a diffusion model over the problem's binary variables, using a graph neural network as the denoiser. <b>T2T</b> <a href="#ref-8" class="cite">[8]</a> adds a cost-guided search at test time, <b>Fast T2T</b> <a href="#ref-9" class="cite">[9]</a> trains the denoiser so that one or two steps are enough, and <b>CADO</b> <a href="#ref-10" class="cite">[10]</a> fine-tunes it with reinforcement learning on the true cost instead of the teacher's labels. We reimplemented these methods for our problem: jobs and sites instead of cities, and our routing cost instead of tour length.</p>
+    <p>Our approach combines three existing methods: the graph diffusion model of <b>DIFUSCO</b> <a href="#ref-7" class="cite">[7]</a>, the training of <b>Fast T2T</b> <a href="#ref-8" class="cite">[8]</a>, which makes one or two denoising steps enough, and the cost-based fine-tuning of <b>CADO</b> <a href="#ref-9" class="cite">[9]</a>. We reimplemented them for routing jobs to sites.</p>
   </div>
   <div class="callout">
-    <p>Dual reaches the routing of its joint LP exactly, by solving every site's LP several times per step. The diffusion router only approximates its teacher's routing, but needs no LP in stage 1 at all: one network pass and a greedy decoder. Both hand their routing to the same stage 2.</p>
+    <p>Dual reaches the routing of its joint LP exactly, by solving every site's LP several times per step. The diffusion router only approximates its teacher's routing, but needs no LP in stage 1: one network pass scores every job–site pair, and a decoder places the jobs with the same admission test as the other planners. Both hand their routing to the same stage 2.</p>
   </div>
   <div class="prose">
     <h4>The step as a graph</h4>
-    <p>Every step with arrivals becomes a bipartite graph \(G_t = (\mathcal J_t \cup \mathcal S,\ \mathcal E_t)\): this step's new jobs \(\mathcal J_t\) on one side, the sites \(\mathcal S\) on the other. An edge \((j,i)\) means job \(j\) may go to site \(i\): it fits there at its latest start, with every job already queued at that site also at its latest start (the planners' admission test). Rigid (latency-bound) jobs only get the edge to their origin, and a job that fits nowhere keeps every edge. On large grids each job keeps only its \(k\) sites with the lowest estimated CO₂ (top-\(k\) pruning, needed at 50 and 500 sites). A routing is one selected edge per job:</p>
+    <p>Every step with arrivals becomes a bipartite graph \(G_t\): this step's new jobs on one side, the sites on the other. An edge \((j,i)\) means job \(j\) may go to site \(i\): it passes the planners' admission test there, i.e. it fits at its latest start with every job already queued at that site also at its latest start. Rigid (latency-bound) jobs only get the edge to their origin, and a job that fits nowhere keeps every edge. On large grids each job keeps only its \(k\) sites with the lowest estimated CO₂ (top-\(k\) pruning, needed at 50 and 500 sites). A routing selects one edge per job:</p>
   </div>
-  <div class="eq">$$x \in \{0,1\}^{\mathcal E_t}, \qquad \sum_{i:\,(j,i)\in\mathcal E_t} x_{ji} = 1 \quad \forall j \in \mathcal J_t$$</div>
+  <div class="eq">$$G_t = (\mathcal J_t \cup \mathcal S,\ \mathcal E_t), \qquad x \in \{0,1\}^{\mathcal E_t}, \qquad \sum_{i:\,(j,i)\in\mathcal E_t} x_{ji} = 1 \quad \forall j \in \mathcal J_t$$</div>
   <dl class="symbols">
-    <dt>job features</dt><dd>power, duration, slack, rigid flag, share of sites admitting it.</dd>
-    <dt>site features</dt><dd>capacity, cooling plant, battery size and charge, setpoint, local hour, queue; then, hourly over the next 12 h: free capacity, CI forecast (three quantiles), and the slope of its energy lines.</dd>
-    <dt>edge features</dt><dd>the job's size at that site, whether the site is its origin, whether it was admitted, and the job's estimated marginal CO₂ there if started now and at its best start within its slack.</dd>
+    <dt>\(\mathcal J_t\), \(\mathcal S\)</dt><dd>the jobs that arrived in step \(t\), and the \(N\) sites.</dd>
+    <dt>\(\mathcal E_t\)</dt><dd>the edges: job–site pairs that pass the admission test (or the origin edge, for rigid jobs).</dd>
+    <dt>\(x_{ji}\)</dt><dd>1 if job \(j\) is routed to site \(i\), else 0.</dd>
+  </dl>
+  <div class="prose">
+    <p>Every node and edge carries a feature vector, built only from what the planners see (measurements now, forecasts after):</p>
+  </div>
+  <div class="eq">$$\begin{aligned}
+&\text{job } j: && v_j = \big(\log P_j,\ d_j,\ \ell_j - t,\ r_j,\ \kappa_j\big)\\
+&\text{site } i: && v_i = \big(\mathrm{Cap}_i,\ \mathrm{plant}_i,\ \bar e_i,\ e_{i,t},\ \theta_{i,t},\ h_{i,t},\ n_{i,t},\ L_{i,t},\ [\,F_{i,\tau},\ \hat c_{i,\tau},\ \alpha_{i,\tau}\,]_{\tau = 1..12\,\mathrm h}\big)\\
+&\text{edge } (j,i): && w_{ji} = \big(s_{ji},\ o_{ji},\ m_{ji},\ \hat k^{\mathrm{now}}_{ji},\ \hat k^{\mathrm{best}}_{ji},\ \hat k^{\mathrm{now}}_{ji} - \hat k^{\mathrm{best}}_{ji}\big)
+\end{aligned}$$</div>
+  <dl class="symbols">
+    <dt>\(P_j, d_j\)</dt><dd>the job's power and duration (<a href="#problem">Section 4</a>).</dd>
+    <dt>\(\ell_j - t\)</dt><dd>its slack: latest start \(\ell_j = a_j + 0.5\,d_j\) minus the current step.</dd>
+    <dt>\(r_j\)</dt><dd>1 if the job is rigid (must run at its origin).</dd>
+    <dt>\(\kappa_j\)</dt><dd>share of the sites that admit it.</dd>
+    <dt>\(\mathrm{Cap}_i, \mathrm{plant}_i\)</dt><dd>the site's IT capacity and cooling plant (efficient, default or legacy).</dd>
+    <dt>\(\bar e_i, e_{i,t}\)</dt><dd>its battery size (hours) and current charge.</dd>
+    <dt>\(\theta_{i,t}, h_{i,t}\)</dt><dd>its current setpoint and local hour of day.</dd>
+    <dt>\(n_{i,t}, L_{i,t}\)</dt><dd>number of jobs in its queue, and their load.</dd>
+    <dt>\(F_{i,\tau}\)</dt><dd>free capacity in hour \(\tau\) ahead, with every queued job at its latest start.</dd>
+    <dt>\(\hat c_{i,\tau}\)</dt><dd>the CI forecast for hour \(\tau\) (<a href="#forecasts">Section 5.7</a>).</dd>
+    <dt>\(\alpha_{i,\tau}\)</dt><dd>the slope of its energy lines in hour \(\tau\): extra energy per unit of load (<a href="#site-lp">Section 5.2</a>).</dd>
+    <dt>\(s_{ji}\)</dt><dd>the job's size at the site, \(P_j/\mathrm{Cap}_i\).</dd>
+    <dt>\(o_{ji}, m_{ji}\)</dt><dd>1 if site \(i\) is the job's origin; 1 if the site admitted it.</dd>
+    <dt>\(\hat k^{\mathrm{now}}_{ji}, \hat k^{\mathrm{best}}_{ji}\)</dt><dd>estimated marginal CO₂ of the job at the site if started now, and at its cheapest start within its slack (from the CI forecast and energy lines).</dd>
   </dl>
   <div class="prose">
     <h4>Diffusion over the edges</h4>
-    <p>Each edge is a binary variable. The forward process flips it with a small probability at every step, until after \(T = 1000\) steps the routing is pure noise:</p>
+    <p>The forward process adds noise to a routing by flipping each edge with a small probability at every step, until after \(T\) steps the routing is pure noise:</p>
   </div>
-  <div class="eq">$$q(x_t \mid x_{t-1}) = x_{t-1} Q_t, \quad Q_t = \begin{pmatrix} 1-\beta_t & \beta_t \\ \beta_t & 1-\beta_t \end{pmatrix}, \qquad q(x_t \mid x_0) = x_0\, \bar Q_t,\ \ \bar Q_t = Q_1 \cdots Q_t$$</div>
-  <div class="eq-note">\(x_0\) is a clean routing, \(x_t\) the same routing after \(t\) noise steps (each edge one-hot over \(\{0,1\}\)), \(\beta_t\) rises linearly from \(10^{-4}\) to \(0.02\). The denoiser \(f_\theta(x_t, t, G_t)\) predicts, for every edge, the probability that it belongs to the clean routing.</div>
+  <div class="eq">$$q(x_t \mid x_{t-1}) = x_{t-1} Q_t, \quad Q_t = \begin{pmatrix} 1-\beta_t & \beta_t \\ \beta_t & 1-\beta_t \end{pmatrix}, \qquad q(x_t \mid x_0) = x_0\, \bar Q_t,\ \ \bar Q_t = Q_1 Q_2 \cdots Q_t$$</div>
+  <dl class="symbols">
+    <dt>\(x_0\)</dt><dd>a clean routing (in training, the teacher's).</dd>
+    <dt>\(x_t\)</dt><dd>the same routing after \(t\) noise steps, each edge one-hot over \(\{0, 1\}\); \(t = 1, \dots, T\), \(T = 1000\).</dd>
+    <dt>\(Q_t\)</dt><dd>the transition matrix of step \(t\): an edge keeps its value with probability \(1 - \beta_t\) and flips with probability \(\beta_t\).</dd>
+    <dt>\(\beta_t\)</dt><dd>the noise level, rising linearly from \(10^{-4}\) to \(0.02\).</dd>
+    <dt>\(\bar Q_t\)</dt><dd>the product of the first \(t\) transitions, so \(x_t\) can be drawn from \(x_0\) in one go.</dd>
+  </dl>
   <div class="prose">
-    <p>The denoiser is the anisotropic graph network of DIFUSCO (12 layers, width 256), with job and site nodes \(h\) and edge states \(e\) updated together. Edge gates decide how much each neighbour counts:</p>
+    <p>The model learns the reverse: a denoiser \(f_\theta(x_t, t, G_t)\) that predicts, for every edge, the probability \(p_{ji}\) that it belongs to the clean routing. It is the anisotropic graph network of DIFUSCO (12 layers, width 256), which updates node and edge embeddings together. In each layer:</p>
   </div>
-  <div class="eq">$$\hat e_{ji} = A h_j + B h_i + C e_{ji}, \qquad h_j \leftarrow h_j + \mathrm{ReLU}\Big(\mathrm{LN}\big(U h_j + \textstyle\sum_{i} \sigma(\hat e_{ji}) \odot V h_i\big)\Big), \qquad e_{ji} \leftarrow e_{ji} + \mathrm{MLP}\big(\mathrm{ReLU}(\mathrm{LN}(\hat e_{ji})) + \tau(t)\big)$$</div>
-  <div class="eq-note">Messages go both ways along each edge; \(\sigma\) is the sigmoid, LN layer normalization, \(\tau(t)\) an embedding of the noise level. The last layer's edge states give two logits per edge.</div>
+  <div class="eq">$$\hat g_{ji} = A z_j + B z_i + C g_{ji}, \qquad z_j \leftarrow z_j + \mathrm{ReLU}\Big(\mathrm{LN}\big(U z_j + \textstyle\sum_{i} \sigma(\hat g_{ji}) \odot V z_i\big)\Big), \qquad g_{ji} \leftarrow g_{ji} + \mathrm{MLP}\big(\mathrm{ReLU}(\mathrm{LN}(\hat g_{ji})) + \tau(t)\big)$$</div>
+  <dl class="symbols">
+    <dt>\(z_j, z_i\)</dt><dd>embeddings of job \(j\) and site \(i\), initialized from \(v_j\) and \(v_i\) by small MLPs (one per node type).</dd>
+    <dt>\(g_{ji}\)</dt><dd>embedding of edge \((j,i)\), initialized from \(w_{ji}\) and the edge's noisy value in \(x_t\).</dd>
+    <dt>\(A, B, C, U, V\)</dt><dd>learned matrices, one set per layer.</dd>
+    <dt>\(\sigma(\hat g_{ji})\)</dt><dd>the edge gate (sigmoid): how much neighbour \(i\) counts for \(j\). Messages go both ways, so sites are updated from their jobs the same way.</dd>
+    <dt>\(\mathrm{LN}\), \(\odot\)</dt><dd>layer normalization; elementwise product.</dd>
+    <dt>\(\tau(t)\)</dt><dd>an embedding of the noise step \(t\).</dd>
+  </dl>
+  <div class="eq-note">After the last layer, each edge embedding gives two logits, whose softmax is \(p_{ji}\).</div>
   <div class="prose">
     <h4>Training: imitate the teacher</h4>
-    <p>Fast T2T's consistency loss trains \(f_\theta\) to recover the teacher's routing \(x_0\) from any noise level in one step, and from two noise levels of the same sample:</p>
+    <p>Fast T2T's consistency loss trains \(f_\theta\) to recover the teacher's routing in a single step from any noise level, and from two noise levels of the same sample:</p>
   </div>
-  <div class="eq">$$\mathcal L(\theta) = \mathbb E_{t,\,x_0}\Big[\mathrm{CE}\big(f_\theta(x_t, t),\ x_0\big) + \mathrm{CE}\big(f_\theta(x_{t'}, t'),\ x_0\big)\Big], \qquad t \sim \mathcal U\{1..T\},\ \ t' = \lfloor t/2 \rfloor$$</div>
+  <div class="eq">$$\mathcal L(\theta) = \mathbb E_{t,\,x_0}\Big[\mathrm{CE}\big(f_\theta(x_t, t),\ x_0\big) + \mathrm{CE}\big(f_\theta(x_{t'}, t'),\ x_0\big)\Big], \qquad t \sim \mathcal U\{1, \dots, T\},\ \ t' = \lfloor t/2 \rfloor$$</div>
+  <dl class="symbols">
+    <dt>\(x_0\)</dt><dd>the teacher's routing of a training step.</dd>
+    <dt>\(x_t, x_{t'}\)</dt><dd>two noisy copies of it, at a random noise step \(t\) and at half that step.</dd>
+    <dt>\(\mathrm{CE}\)</dt><dd>the cross-entropy between the predicted edge probabilities and \(x_0\), summed over edges.</dd>
+  </dl>
   <div class="prose">
   <ul>
     <li><b>Labels.</b> <i>MPC, unbundled</i> drives 1-day training episodes on four 5-site grids (5 MW each) that together cover all 15 regions. Each step with arrivals gives one graph and the teacher's routing. Steps where the teacher hit its time limit are dropped.</li>
@@ -647,26 +690,34 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   </div>
   <div class="prose">
     <h4>Inference and decoding</h4>
-    <p>Start from noise, \(x_T \sim \mathrm{Bernoulli}(\tfrac12)\) on every edge, and apply the denoiser once (or twice, re-noising in between). Its output is a <b>heatmap</b> \(p_{ji}\), a score per edge. A deterministic decoder turns it into a routing that respects capacity: jobs in order of latest start, each to its highest-scoring site where it still fits, counting the jobs already placed this step:</p>
+    <p>Start from noise, \(x_T \sim \mathrm{Bernoulli}(\tfrac12)\) on every edge, and apply the denoiser once (or twice, re-noising in between). Its output is a <b>heatmap</b>: a score \(p_{ji}\) per edge. The scores ignore capacity, so a deterministic decoder turns them into a routing. It takes the jobs in order of latest start. Each job goes to its highest-scoring site among those that still pass the admission test, counting the jobs already placed this step:</p>
   </div>
-  <div class="eq">$$i(j) = \arg\max_{i:\,(j,i)\in\mathcal E_t,\ \ \mathrm{peak}_i(j) + s_{ji} \,\le\, 1} p_{ji}$$</div>
-  <div class="eq-note">\(s_{ji}\): job \(j\)'s size at site \(i\) (share of its capacity); \(\mathrm{peak}_i(j)\): site \(i\)'s peak load over \(j\)'s run if \(j\) starts at its latest start, with every queued job also at its latest start. A job that fits nowhere goes to the site that overflows least. With the merit rule's scores this decoder is exactly the merit router, so the network only changes the preferences.</div>
-  <div class="prose">
-    <p><b>Cost-guided rewrite</b> (optional, from T2T and Fast T2T). Re-noise the decoded routing \(x^*\) to \(t_r = 0.2\,T\), take a gradient step that trades staying close to \(x^*\) against an estimate of CO₂, denoise and decode again, and keep the new routing only if a fast evaluator finds it cheaper:</p>
-  </div>
-  <div class="eq">$$\ell(x_{t_r}) = c_1\, \mathrm{CE}\big(f_\theta(x_{t_r}, t_r),\ x^*\big) + c_2 \sum_{(j,i)} \frac{p_{ji}}{\sum_{k} p_{jk}}\, \hat c_{ji}, \qquad c_1 = c_2 = 50$$</div>
-  <div class="eq-note">\(\hat c_{ji}\): estimated marginal CO₂ of job \(j\) at site \(i\) at its best start (kg). The evaluator costs a routing offline over the window: CO₂ under a simple start rule (earliest deadline first, idle battery, best setpoint) plus a penalty per late load-step.</div>
+  <div class="eq">$$i(j) = \arg\max_{i:\ (j,i)\in\mathcal E_t,\ \ \mathrm{peak}_i(j) + s_{ji} \,\le\, 1}\ p_{ji}$$</div>
+  <dl class="symbols">
+    <dt>\(i(j)\)</dt><dd>the site job \(j\) is routed to.</dd>
+    <dt>\(p_{ji}\)</dt><dd>the heatmap score of edge \((j,i)\).</dd>
+    <dt>\(\mathrm{peak}_i(j)\)</dt><dd>site \(i\)'s peak load over \(j\)'s run if \(j\) starts at its latest start, with every queued job, and every job placed before \(j\) this step, also at its latest start.</dd>
+    <dt>\(s_{ji}\)</dt><dd>the job's size at the site.</dd>
+  </dl>
+  <div class="eq-note">Rigid jobs go to their origin. A job that fits nowhere goes to the site that overflows least. Given the merit rule's scores instead of \(p\), this decoder is exactly the merit router, so the network changes only the preferences, not the admission rules.</div>
   <div class="prose">
     <h4>Fine-tuning on cost (CADO)</h4>
-    <p>Imitation is capped by the teacher, and the teacher's per-step routing is not always the cheapest once the rest of the episode plays out. CADO treats the denoising steps as a policy and fine-tunes it with REINFORCE on a reward centred on the teacher's cost:</p>
+    <p>Imitation is capped by the teacher, and the teacher's per-step routing is not always the cheapest once the rest of the episode plays out. CADO treats the denoising steps as a policy and fine-tunes it with REINFORCE, rewarding routings that cost less than the teacher's:</p>
   </div>
-  <div class="eq">$$R = -\Big(C\big(\mathrm{decode}(x_0)\big) - C\big(x_0^{\mathrm{teacher}}\big)\Big), \qquad \nabla_\theta J = \mathbb E\Big[R \sum_{\text{steps}} \sum_{(j,i)} \nabla_\theta \log p_\theta(x_{ji})\Big]$$</div>
-  <div class="eq-note">\(C\): the evaluator's cost. Rewards are normalized over each batch. Only small low-rank adapters (LoRA, rank 2) on the early layers and the full last layer are trained, so the model stays close to its supervised start.</div>
+  <div class="eq">$$R = C\big(x^{\mathrm{teacher}}\big) - C\big(\mathrm{decode}(x_0)\big), \qquad \nabla_\theta J = \mathbb E\Big[\tilde R \sum_{k} \sum_{(j,i)} \nabla_\theta \log p_\theta\big(x^{(k)}_{ji}\big)\Big]$$</div>
+  <dl class="symbols">
+    <dt>\(C(x)\)</dt><dd>the cost of routing \(x\) for this step, in kg CO₂, computed offline from the step's graph instead of by running the simulator. Each site starts its queued and newly routed jobs earliest-deadline-first whenever they fit, with the battery idle and the best setpoint. \(C\) is the CO₂ this emits over the window, using the CI forecast and energy lines, plus a penalty for every step a job waits past its latest start, proportional to its load.</dd>
+    <dt>\(x^{\mathrm{teacher}}\), \(\mathrm{decode}(x_0)\)</dt><dd>the teacher's routing of the same step, and the model's sampled routing after decoding.</dd>
+    <dt>\(R\)</dt><dd>the reward: the kg CO₂ saved relative to the teacher (positive when the model does better).</dd>
+    <dt>\(\tilde R\)</dt><dd>\(R\) standardized over the training batch (mean 0, standard deviation 1), which keeps the update scale steady.</dd>
+    <dt>\(x^{(k)}_{ji}\)</dt><dd>the value the model sampled for edge \((j,i)\) at denoising step \(k\) (one or two steps), and \(p_\theta\) its probability.</dd>
+  </dl>
+  <div class="eq-note">Only small low-rank adapters (LoRA, rank 2) on the early layers, plus the full last layer, are trained, so the model stays close to its supervised start.</div>
 
   <!-- ---------------- DIFFUSION DEMO ---------------- -->
   <h3 id="diffusion-demo">5.6 Diffusion router, step by step</h3>
   <div class="prose">
-    <p>One routing step on a toy instance: six new jobs and three sites. Step through it with the buttons or the ← → keys. The heatmap values are illustrative, chosen by hand to show the mechanics. They are not the output of a trained model; the decoding that follows from them is computed exactly as <code>diffusion/decode.py</code> does.</p>
+    <p>One routing step on a toy instance: six new jobs and three sites. Step through it with the buttons or the ← → keys. The heatmap values are illustrative, chosen by hand to show the mechanics.</p>
   </div>
 <div class="demo" id="diffDemo">
   <div class="legend">
@@ -834,9 +885,8 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <li id="ref-5">U.S. Department of Energy. <i>EnergyPlus Engineering Reference</i>: Chiller:Electric.</li>
     <li id="ref-6">Q. Weng et al. <i>MLaaS in the Wild: Workload Analysis and Scheduling in Large-Scale Heterogeneous GPU Clusters.</i> NSDI 2022.</li>
     <li id="ref-7">Z. Sun, Y. Yang. <i>DIFUSCO: Graph-based Diffusion Solvers for Combinatorial Optimization.</i> NeurIPS 2023.</li>
-    <li id="ref-8">Y. Li, J. Guo, R. Wang, J. Yan. <i>T2T: From Distribution Learning in Training to Gradient Search in Testing for Combinatorial Optimization.</i> NeurIPS 2023.</li>
-    <li id="ref-9">Y. Li, J. Guo, R. Wang, H. Zha, J. Yan. <i>Fast T2T: Optimization Consistency Speeds Up Diffusion-Based Training-to-Testing Solving for Combinatorial Optimization.</i> NeurIPS 2024.</li>
-    <li id="ref-10">Song et al. <i>CADO: From Imitation to Cost Minimization for Heatmap-based Solvers in Combinatorial Optimization.</i> TMLR 2026. arXiv:2602.08210.</li>
+    <li id="ref-8">Y. Li, J. Guo, R. Wang, H. Zha, J. Yan. <i>Fast T2T: Optimization Consistency Speeds Up Diffusion-Based Training-to-Testing Solving for Combinatorial Optimization.</i> NeurIPS 2024.</li>
+    <li id="ref-9">Song et al. <i>CADO: From Imitation to Cost Minimization for Heatmap-based Solvers in Combinatorial Optimization.</i> TMLR 2026. arXiv:2602.08210.</li>
   </ol>
 </section>
 
@@ -1773,7 +1823,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       title = 'The routing goes to stage 2';
       body.push('Every job has a site, and no site is over capacity at the latest starts. Each job joins its site’s queue; from the next step on, the site’s own LP decides when it starts, together with the battery and cooling (Section 5.2).');
-      body.push('Optionally, the router re-noises this routing, takes a gradient step toward lower estimated CO₂, decodes again, and keeps the result only if it is cheaper (cost-guided rewrite).');
     }
     N.innerHTML = `<span class="eyebrow">${eyebrow}</span><h2>${title}</h2>${body.map(p => `<p>${p}</p>`).join('')}`;
   }
