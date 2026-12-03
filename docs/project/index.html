@@ -750,7 +750,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <table class="data">
       <thead><tr><th>Input</th><th>Forecaster</th><th>Used as</th></tr></thead>
       <tbody>
-        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts quantiles at leads up to 24 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
+        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts quantiles at leads up to 31 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
         <tr><td>Weather</td><td>Same time on the most recent past day.</td><td>The energy lines of each future step; the current step is measured.</td></tr>
         <tr><td>Job arrivals</td><td>One for the whole grid, per slack class: linear quantile regression.</td><td>Median work per future step, turned into forecast jobs (job mix of the same hour on the previous 7 days): the bundles per class.</td></tr>
         <tr><td>Job durations</td><td>Known when a job arrives.</td><td>Exact load profiles in the LPs.</td></tr>
