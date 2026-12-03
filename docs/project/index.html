@@ -775,6 +775,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
+        <tr class="ours"><td>Dual, subgradient (ours)</td><td>Price coordination, subgradient price updates (no master LP)</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
@@ -806,8 +807,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
 <!-- ============================================================ 8 RESULTS -->
 <section class="chapter" id="results">
   <h2><span class="num-h">8</span>Results</h2>
-  <p class="todo">Still to fill: Table 3 (the dual's rounds and gaps) and the scaling figure.</p>
-
   <div class="table-wrap">
     <table class="data">
       <caption><b>Table 1. Change relative to the origin baseline.</b> Negative is better: less CO₂, fewer unfinished tasks. Ratio of the totals over seeds 1–3. “× time limit”: a single step exceeded the 900 s budget (MPC, unbundled already from 20 sites).</caption>
@@ -819,6 +818,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td class="n">−32.2%</td><td class="tbd">× time limit</td><td class="n">−96.2%</td><td class="tbd">× time limit</td></tr>
         <tr><td>MPC, bundled per class</td><td class="n">−23.0%</td><td class="tbd">× time limit</td><td class="n">−97.3%</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="n">−23.0%</td><td class="n">−23.4%</td><td class="n">−97.2%</td><td class="n">−99.2%</td></tr>
+        <tr class="ours"><td>Dual, subgradient (ours)</td><td class="n">−23.8%</td><td class="n">−23.6%</td><td class="n">−96.8%</td><td class="n">−99.2%</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="n">−29.6%</td><td class="n">−21.7%</td><td class="n">−95.4%</td><td class="n">−95.4%</td></tr>
         <tr><td>Merit</td><td class="n">−28.1%</td><td class="n">−15.9%</td><td class="n">−98.1%</td><td class="n">−97.3%</td></tr>
       </tbody>
@@ -834,6 +834,8 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, bundled per class</td><td class="n">0.23</td><td class="n">2.60</td><td class="n">13</td><td class="n">52</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class, measured (ours)</td><td class="n">0.54</td><td class="n">1.35</td><td class="n">3.00</td><td class="n">6.26</td><td class="n">59</td></tr>
         <tr class="ours"><td>Dual, bundled per class, one core per site, computed (ours)</td><td class="n">0.52</td><td class="n">1.05</td><td class="n">1.35</td><td class="n">1.94</td><td class="n">5.80</td></tr>
+        <tr class="ours"><td>Dual, subgradient, measured (ours)</td><td class="n">3.54</td><td class="n">3.79</td><td class="n">7.68</td><td class="n">16</td><td class="n">93</td></tr>
+        <tr class="ours"><td>Dual, subgradient, one core per site, computed (ours)</td><td class="n">4.06</td><td class="n">5.05</td><td class="n">6.34</td><td class="n">10</td><td class="n">13</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="n">0.12</td><td class="n">1.08</td><td class="n">1.69</td><td class="n">2.97</td><td class="n">17</td></tr>
         <tr><td>Merit</td><td class="n">0.04</td><td class="n">0.43</td><td class="n">1.17</td><td class="n">2.68</td><td class="n">39</td></tr>
       </tbody>
@@ -841,26 +843,18 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
   </div>
   <p class="eq-note">The computed row covers routing (stage 1) only: per step, the sum over rounds of the slowest site's solve plus the master solves.</p>
 
-  <div class="table-wrap">
-    <table class="data">
-      <caption><b>Table 3. Dual's coordination</b> per step: rounds to converge, final gap, site LPs solved, and time (parallel, slowest site per round + master), against one solve of the joint LP.</caption>
-      <thead><tr><th>Sites</th><th class="n">Rounds</th><th class="n">Gap</th><th class="n">Site LPs / step</th><th class="n">Dual time (s)</th><th class="n">Joint LP time (s)</th><th class="n">Joint LP variables</th></tr></thead>
-      <tbody>
-        <tr><td>5</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr><td>20</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr><td>50</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr><td>100</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr><td>500</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="todo">Figure placeholder: decision time per step vs number of datacenters (log–log, with the 15-minute budget), from <code>scripts/plot_scaling_results.py</code>.</p>
+  <figure class="card" id="fig-scaling">
+    <div class="legend-row" id="scaleLegend" aria-hidden="true"></div>
+    <div class="scroll-x"><svg id="scaleChart" viewBox="0 0 860 380" role="img" aria-label="Decision time per step against the number of datacenters, log–log, for each planner, with the 15-minute budget"></svg></div>
+    <figcaption><b>Figure 4. Decision time per step against grid size</b> (log–log; from Table 2, plus the regional MPC of <a href="#alternatives">Section 6</a>). Above the dotted line a step takes longer than the 15 minutes it plans for; × marks a planner whose step hit that limit. The joint LPs grow fastest and stop finishing; dual's coordination, with one core per site, grows the slowest.</figcaption>
+  </figure>
 
   <div class="prose">
     <h3>Takeaways</h3>
     <ul>
       <li><b>Every router cuts CO₂ and missed deadlines.</b> Against running each job at its origin: 16–32% less CO₂ and 91–99% fewer unfinished tasks, at every size.</li>
       <li><b>At 500 datacenters the joint LPs do not finish; dual does.</b> Dual makes the same routing as MPC, bundled per class wherever both run (within 0.3% CO₂), and at 500 sites gives −23.4% CO₂ and −99.2% unfinished tasks in 59 s per step, or 5.8 s with one core per site.</li>
+      <li><b>The subgradient dual needs no master LP and gives nearly the same result.</b> Its CO₂ is within 0.8 points of the Dantzig–Wolfe dual at every size (−23.6% at 500 sites), but it is slower: 93 s per step at 500 sites on 32 cores, 13 s with one core per site.</li>
       <li><b>The diffusion router is closest to its teacher on small grids.</b> At 5 sites it reaches −29.6% CO₂ (its teacher, MPC unbundled, −32.2%) in 0.12 s per step instead of 19 s. On larger grids it stays ahead of merit (by 5.8 points at 500 sites) but behind dual (1.7 points at 500), in 17 s per step at 500 sites.</li>
       <li><b>Its missed deadlines come mostly from one seed.</b> At 500 sites, seed 1 accounts for 30,467 of its 30,479 late jobs: a burst of arrivals when the grid was nearly full (in a diagnostic run, about 70% of the late jobs fit at no site before their deadline). A router that sees only the current step's jobs cannot leave room for such a burst; the planners that use forecast arrivals can.</li>
     </ul>
@@ -1014,6 +1008,91 @@ document.addEventListener('DOMContentLoaded', () => {
     hit.addEventListener('pointerleave', () => { guide.setAttribute('opacity', 0); tip.setAttribute('opacity', 0); });
   }
   draw();
+})();
+
+/* ===================================================================== Figure 4: decision time vs grid size */
+(function scalingFigure() {
+  const NS = [5, 20, 50, 100, 500];
+  const SERIES = [
+    { name: 'MPC, unbundled', color: 'var(--c4)', mark: 'diamond', v: [19], fail: 20 },
+    { name: 'MPC, bundled per class', color: 'var(--c2)', mark: 'circle', v: [0.23, 2.60, 13, 52], fail: 500 },
+    { name: 'Regional MPC', color: 'var(--c5)', mark: 'square', v: [0.22, 1.76, 2.93, 5.99, 84] },
+    { name: 'Merit', color: 'var(--no)', mark: 'circle', v: [0.04, 0.43, 1.17, 2.68, 39] },
+    { name: 'Dual, measured (ours)', color: 'var(--c1)', mark: 'up', v: [0.54, 1.35, 3.00, 6.26, 59] },
+    { name: 'Dual, one core per site, computed (ours)', color: 'var(--c1)', mark: 'up', open: true, dash: '6 4', v: [0.52, 1.05, 1.35, 1.94, 5.80] },
+    { name: 'Diffusion router (ours)', color: 'var(--c3)', mark: 'down', v: [0.12, 1.08, 1.69, 2.97, 17] },
+  ];
+  const svg = document.getElementById('scaleChart');
+  const legend = document.getElementById('scaleLegend');
+  if (!svg) return;
+  const W = 860, H = 380, m = { l: 64, r: 24, t: 14, b: 50 };
+  const lx = Math.log10, x0 = lx(4), x1 = lx(620), y0 = -2, y1 = lx(3000);
+  const x = n => m.l + (lx(n) - x0) / (x1 - x0) * (W - m.l - m.r);
+  const y = v => H - m.b - (lx(v) - y0) / (y1 - y0) * (H - m.t - m.b);
+  const BUDGET = 900;
+
+  el('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: y(BUDGET) - m.t, fill: 'var(--sunk)' }, svg);
+  [0.01, 0.1, 1, 10, 100, 1000].forEach(v => {
+    el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-width': 1 }, svg);
+    el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 't-mono', 'font-size': 12, fill: 'var(--muted)' }, svg, v >= 1 ? v.toLocaleString('en') : String(v));
+  });
+  NS.forEach(n => {
+    el('line', { x1: x(n), x2: x(n), y1: H - m.b, y2: H - m.b + 5, stroke: 'var(--muted)' }, svg);
+    el('text', { x: x(n), y: H - m.b + 20, 'text-anchor': 'middle', class: 't-mono', 'font-size': 12, fill: 'var(--muted)' }, svg, String(n));
+  });
+  el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: 'var(--muted)' }, svg);
+  el('line', { x1: m.l, x2: W - m.r, y1: y(BUDGET), y2: y(BUDGET), stroke: 'var(--ink)', 'stroke-dasharray': '2 3', 'stroke-width': 1.2 }, svg);
+  el('text', { x: m.l + 10, y: y(BUDGET) - 8, class: 't-body', 'font-size': 12, 'font-style': 'italic', fill: 'var(--muted)' }, svg, 'over budget');
+  el('text', { x: m.l + 10, y: y(BUDGET) + 16, class: 't-display', 'font-size': 12.5, fill: 'var(--ink)' }, svg, '15-minute budget (900 s)');
+  el('text', { x: (m.l + W - m.r) / 2, y: H - 8, 'text-anchor': 'middle', class: 't-body', 'font-size': 13, fill: 'var(--ink)' }, svg, 'Datacenters (log scale)');
+  el('text', { x: 16, y: (m.t + H - m.b) / 2, 'text-anchor': 'middle', transform: `rotate(-90 16 ${(m.t + H - m.b) / 2})`, class: 't-body', 'font-size': 13, fill: 'var(--ink)' }, svg, 'Seconds per step (log scale)');
+
+  function marker(kind, cx, cy, color, open, parent) {
+    const a = { fill: open ? 'var(--bg)' : color, stroke: color, 'stroke-width': 1.6 };
+    const r = 5.5;
+    if (kind === 'circle') return el('circle', { cx, cy, r: r - 0.5, ...a }, parent);
+    if (kind === 'square') return el('rect', { x: cx - r + 1, y: cy - r + 1, width: 2 * r - 2, height: 2 * r - 2, ...a }, parent);
+    if (kind === 'diamond') return el('path', { d: `M${cx},${cy - r - 1}L${cx + r},${cy}L${cx},${cy + r + 1}L${cx - r},${cy}Z`, ...a }, parent);
+    const d = kind === 'up' ? `M${cx},${cy - r - 1}L${cx + r},${cy + r - 1}L${cx - r},${cy + r - 1}Z` : `M${cx},${cy + r + 1}L${cx + r},${cy - r + 1}L${cx - r},${cy - r + 1}Z`;
+    return el('path', { d, ...a }, parent);
+  }
+  function cross(cx, cy, color, parent) {
+    el('path', { d: `M${cx - 6},${cy - 6}L${cx + 6},${cy + 6}M${cx - 6},${cy + 6}L${cx + 6},${cy - 6}`, stroke: color, 'stroke-width': 2.2 }, parent);
+  }
+  const FAIL_Y = 1500;
+  SERIES.forEach(s => {
+    const g = el('g', {}, svg);
+    const pts = s.v.map((v, k) => [x(NS[k]), y(v)]);
+    if (pts.length > 1) el('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-dasharray': s.dash || null }, g);
+    if (s.fail) {
+      const last = pts[pts.length - 1];
+      el('line', { x1: last[0], y1: last[1], x2: x(s.fail), y2: y(FAIL_Y), stroke: s.color, 'stroke-width': 1.6, 'stroke-dasharray': '2 3' }, g);
+      cross(x(s.fail), y(FAIL_Y), s.color, g);
+    }
+    pts.forEach((p, k) => {
+      const t = marker(s.mark, p[0], p[1], s.color, s.open, g);
+      el('title', {}, t, `${s.name}, ${NS[k]} DCs: ${s.v[k]} s`);
+    });
+  });
+
+  SERIES.forEach(s => {
+    const span = document.createElement('span');
+    span.style.cssText = 'display:inline-flex;gap:7px;align-items:center';
+    const sw = document.createElementNS(SVGNS, 'svg');
+    sw.setAttribute('width', 26); sw.setAttribute('height', 14); sw.setAttribute('viewBox', '0 0 26 14'); sw.style.cssText = 'width:26px;height:14px;flex:none;display:inline-block';
+    el('line', { x1: 0, x2: 26, y1: 7, y2: 7, stroke: s.color, 'stroke-width': 2, 'stroke-dasharray': s.dash ? '4 3' : null }, sw);
+    marker(s.mark, 13, 7, s.color, s.open, sw);
+    span.append(sw, s.name);
+    legend.appendChild(span);
+  });
+  const span = document.createElement('span');
+  span.style.cssText = 'display:inline-flex;gap:7px;align-items:center';
+  const sw = document.createElementNS(SVGNS, 'svg');
+  sw.setAttribute('width', 26); sw.setAttribute('height', 14); sw.setAttribute('viewBox', '0 0 26 14'); sw.style.cssText = 'width:26px;height:14px;flex:none;display:inline-block';
+  el('line', { x1: 0, x2: 26, y1: 7, y2: 7, stroke: 'var(--muted)', 'stroke-width': 1.6, 'stroke-dasharray': '2 3' }, sw);
+  cross(13, 7, 'var(--muted)', sw);
+  span.append(sw, 'Did not finish (time limit)');
+  legend.appendChild(span);
 })();
 
 /* ===================================================================== Figure 2: architecture */
