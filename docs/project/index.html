@@ -775,7 +775,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
-        <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; optional CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
+        <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
       </tbody>
@@ -820,7 +820,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">× time limit</td><td class="tbd">—</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr class="ours"><td>Diffusion router, CADO (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>Merit</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
       </tbody>
     </table>
