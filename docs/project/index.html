@@ -314,7 +314,7 @@ dl.symbols dt { color: var(--accent-dark); }
 <section class="hero">
   <p class="lead">The same job emits several times more CO₂ on one power grid than on another, and much more at one hour than at another on the same power grid. We route GPU jobs across a grid of datacenters in 15 regions, deciding every 15 minutes, from real-time measurements and forecasts, <b>where</b> each new job goes and <b>when</b> each site (datacenter) starts its jobs, uses its battery and sets its cooling. We propose two routers. <b>Dual</b> reaches the plan of one central optimization while each site only ever solves its own small problem. The <b>diffusion router</b> learns to imitate a central planner that is too large to run beyond a few sites, and routes a step's jobs in one pass of a graph network. Both keep to the 15-minute budget at 500 datacenters, where the central planners don't.</p>
   <div class="facts">
-    <div><b>Routing (stage 1)</b><span>Two methods. <b>Dual</b>: Dantzig–Wolfe price coordination; sites answer posted prices with plans until no site can improve. <b>Diffusion router</b>: a graph diffusion model trained on the per-job joint LP's routings; one or two denoising passes score every job–site pair, then a decoder places the jobs with the planners' admission test.</span></div>
+    <div><b>Routing (stage 1)</b><span>Two methods. <b>Dual</b>: Dantzig–Wolfe price coordination; sites answer posted prices with plans until no site can improve. <b>Diffusion router</b>: a graph diffusion model trained on the routings of forecast-only MPC (one share per job) and fine-tuned with CADO; one or two denoising passes score every candidate job–site pair, then a decoder places the jobs with the planners' admission test.</span></div>
     <div><b>Execution (stage 2)</b><span>Each site re-solves its own planning LP every step: job starts, battery, cooling setpoint. All sites in parallel.</span></div>
     <div><b>Simulator</b><span>SustainDC (IT, cooling and battery physics), extended to grids of datacenters and real GPU jobs with deadlines.</span></div>
     <div><b>Goal</b><span>Minimize the grid's total CO₂ while finishing every job before its deadline, deciding within each 15-minute step.</span></div>
@@ -750,7 +750,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <table class="data">
       <thead><tr><th>Input</th><th>Forecaster</th><th>Used as</th></tr></thead>
       <tbody>
-        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts quantiles at leads up to 31 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
+        <tr><td>Carbon intensity</td><td>Per region, a direct multi-horizon linear quantile regression predicts quantiles at leads up to 24 h, from recent values, daily and weekly patterns, and time of day.</td><td>Median, in every site LP; the current step is measured.</td></tr>
         <tr><td>Weather</td><td>Same time on the most recent past day.</td><td>The energy lines of each future step; the current step is measured.</td></tr>
         <tr><td>Job arrivals</td><td>One for the whole grid, per slack class: linear quantile regression.</td><td>Median work per future step, turned into forecast jobs (job mix of the same hour on the previous 7 days): the bundles per class.</td></tr>
         <tr><td>Job durations</td><td>Known when a job arrives.</td><td>Exact load profiles in the LPs.</td></tr>
@@ -775,7 +775,7 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
-        <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; optional CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
+        <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
       </tbody>
@@ -820,7 +820,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, bundled per class</td><td class="tbd">—</td><td class="tbd">× time limit</td><td class="tbd">—</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
-        <tr class="ours"><td>Diffusion router, CADO (ours)</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
         <tr><td>Merit</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td></tr>
       </tbody>
     </table>
