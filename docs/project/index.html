@@ -775,7 +775,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one item per job</td></tr>
         <tr><td>MPC, bundled per class</td><td>One joint LP over all sites</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td>Price coordination</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
-        <tr class="ours"><td>Dual, subgradient (ours)</td><td>Price coordination, subgradient price updates (no master LP)</td><td>Per-site LP, in parallel</td><td>Forecast, one bundle per slack class</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td>Graph diffusion model imitating MPC, unbundled; CADO fine-tuning</td><td>Per-site LP, in parallel</td><td>Implicit (learned from the teacher)</td></tr>
         <tr><td>Merit (reference)</td><td>Cleanest site with room (lowest marginal CO₂ now)</td><td>Per-site LP, in parallel</td><td>None</td></tr>
         <tr><td>Origin (reference, baseline)</td><td>Stay where they arrive</td><td>Run as soon as possible</td><td>None</td></tr>
@@ -818,7 +817,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td class="n">−32.2%</td><td class="tbd">× time limit</td><td class="n">−96.2%</td><td class="tbd">× time limit</td></tr>
         <tr><td>MPC, bundled per class</td><td class="n">−23.0%</td><td class="tbd">× time limit</td><td class="n">−97.3%</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="n">−23.0%</td><td class="n">−23.4%</td><td class="n">−97.2%</td><td class="n">−99.2%</td></tr>
-        <tr class="ours"><td>Dual, subgradient (ours)</td><td class="n">−23.8%</td><td class="n">−23.6%</td><td class="n">−96.8%</td><td class="n">−99.2%</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="n">−29.6%</td><td class="n">−21.7%</td><td class="n">−95.4%</td><td class="n">−95.4%</td></tr>
         <tr><td>Merit</td><td class="n">−28.1%</td><td class="n">−15.9%</td><td class="n">−98.1%</td><td class="n">−97.3%</td></tr>
       </tbody>
@@ -833,7 +831,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
         <tr><td>MPC, unbundled</td><td class="n">19</td><td class="tbd">× time limit</td><td class="tbd">×</td><td class="tbd">×</td><td class="tbd">×</td></tr>
         <tr><td>MPC, bundled per class</td><td class="n">0.23</td><td class="n">2.60</td><td class="n">13</td><td class="n">52</td><td class="tbd">× time limit</td></tr>
         <tr class="ours"><td>Dual, bundled per class (ours)</td><td class="n">0.54</td><td class="n">1.35</td><td class="n">3.00</td><td class="n">6.26</td><td class="n">59</td></tr>
-        <tr class="ours"><td>Dual, subgradient (ours)</td><td class="n">3.54</td><td class="n">3.79</td><td class="n">7.68</td><td class="n">16</td><td class="n">93</td></tr>
         <tr class="ours"><td>Diffusion router (ours)</td><td class="n">0.12</td><td class="n">1.08</td><td class="n">1.69</td><td class="n">2.97</td><td class="n">17</td></tr>
         <tr><td>Merit</td><td class="n">0.04</td><td class="n">0.43</td><td class="n">1.17</td><td class="n">2.68</td><td class="n">39</td></tr>
       </tbody>
@@ -851,7 +848,6 @@ V_i(\phi) = \min_{x,u,z,ch,dis,e,v}\quad J_i(x) = & \sum_{\tau} \hat c_{i,\tau}\
     <ul>
       <li><b>Every router cuts CO₂ and missed deadlines.</b> Against running each job at its origin: 16–32% less CO₂ and 91–99% fewer unfinished tasks, at every size.</li>
       <li><b>At 500 datacenters the joint LPs do not finish; dual does.</b> Dual makes the same routing as MPC, bundled per class wherever both run (within 0.3% CO₂), and at 500 sites gives −23.4% CO₂ and −99.2% unfinished tasks in 59 s per step.</li>
-      <li><b>The subgradient dual needs no master LP and gives nearly the same result.</b> Its CO₂ is within 0.8 points of the Dantzig–Wolfe dual at every size (−23.6% at 500 sites), but it is slower: 93 s per step at 500 sites, against 59 s.</li>
       <li><b>The diffusion router is closest to its teacher on small grids.</b> At 5 sites it reaches −29.6% CO₂ (its teacher, MPC unbundled, −32.2%) in 0.12 s per step instead of 19 s. On larger grids it stays ahead of merit (by 5.8 points at 500 sites) but behind dual (1.7 points at 500), in 17 s per step at 500 sites.</li>
       <li><b>Its missed deadlines come mostly from one seed.</b> At 500 sites, seed 1 accounts for 30,467 of its 30,479 late jobs: a burst of arrivals when the grid was nearly full (in a diagnostic run, about 70% of the late jobs fit at no site before their deadline). A router that sees only the current step's jobs cannot leave room for such a burst; the planners that use forecast arrivals can.</li>
     </ul>
