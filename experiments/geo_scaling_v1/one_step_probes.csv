@@ -1,0 +1,6 @@
+method,n_sites,seed,status,decision_s,time_limit_s,peak_rss_gb,source
+mpc_fc_step_med,500,1,joint LP hit the time limit,929.0,900.0,6.76,one_step_n500
+mpc_fc_class_med,500,1,joint LP hit the time limit,921.9,900.0,6.76,one_step_n500
+dual_fc_class_med,500,1,ok,531.1,900.0,5.22,one_step_n500
+mpc_fc_step_med,20,,ok,11.8,,,scaling_probe (first 8 steps)
+mpc_fc_step_med_nobundle,20,,timeout,,,,scaling_probe (first 8 steps)
