@@ -58,8 +58,9 @@ TANGENT_LOADS = np.linspace(0.0, 1.0, 11)
 SITE_FLEX = ('none', 'battery', 'cooling', 'battery+cooling')
 
 
-def exo_traces(geo, n_steps):
-    """Per site, the next n_steps of CI (g/kWh), ambient and wet-bulb temperature, and the cooling setpoint."""
+def exo_traces(geo, n_steps, setpoint=None):
+    """Per site, the next n_steps of CI (g/kWh), ambient and wet-bulb temperature, and the cooling setpoint (the
+    site's current CRAC setpoint, or `setpoint` (C) for every site when given)."""
     out = []
     for s in geo.sites:
         t0c, t0w = s.ci_m.time_step, s.weather_m.time_step
@@ -67,7 +68,26 @@ def exo_traces(geo, n_steps):
         amb = np.asarray(s.weather_m.temperature_data[t0w:t0w + n_steps], dtype=float)
         wb = np.asarray(s.weather_m.wet_bulb_data[t0w:t0w + n_steps], dtype=float)
         assert len(ci) == len(amb) == len(wb) == n_steps, 'episode runs past the end of the data year'
-        out.append({'ci': ci, 'amb': amb, 'wb': wb, 'stpt': float(s.dc_env.raw_curr_stpt)})
+        out.append({'ci': ci, 'amb': amb, 'wb': wb,
+                    'stpt': float(s.dc_env.raw_curr_stpt) if setpoint is None else float(setpoint)})
+    return out
+
+
+def exo_traces_padded(geo, n_steps):
+    """exo_traces, but steps past the end of the data year repeat the last value (for look-ahead features near the
+    year end, e.g. the PPO router's CI forecast on the December test week). Same as exo_traces when the data covers
+    n_steps."""
+    try:
+        return exo_traces(geo, n_steps)
+    except AssertionError:
+        pass
+    out = []
+    for s in geo.sites:
+        t0c, t0w = s.ci_m.time_step, s.weather_m.time_step
+        pad = lambda x: np.pad(np.asarray(x, dtype=float), (0, n_steps - len(x)), mode='edge')
+        out.append({'ci': pad(s.ci_m.carbon_smooth[t0c:t0c + n_steps]),
+                    'amb': pad(s.weather_m.temperature_data[t0w:t0w + n_steps]),
+                    'wb': pad(s.weather_m.wet_bulb_data[t0w:t0w + n_steps]), 'stpt': float(s.dc_env.raw_curr_stpt)})
     return out
 
 
@@ -186,9 +206,11 @@ def job_classes(geo, variant, late_steps):
 
 
 def solve_bound(geo, variant='geo_time', late_steps=4, traces=None, curves=None, verbose=True, method='highs-ipm',
-                site_flex='none', lines=None):
+                site_flex='none', lines=None, setpoint=None):
     """Solve the LP for one variant on geo's current episode (call right after geo.reset()). Returns a dict with
-    'co2_kg' (the bound), 'late_job_mwh' (work started after its latest start), 'status' and timing."""
+    'co2_kg' (the bound), 'late_job_mwh' (work started after its latest start), 'status' and timing.
+    setpoint: the fixed CRAC setpoint (C) of the energy curves without 'cooling' flexibility (default: each site's
+    current setpoint, the initial 18 C right after reset); e.g. 15 for the bound matching jmpc (geo_jmpc.py)."""
     if variant not in VARIANTS:
         raise ValueError(f'variant must be one of {VARIANTS}')
     if site_flex not in SITE_FLEX:
@@ -196,7 +218,7 @@ def solve_bound(geo, variant='geo_time', late_steps=4, traces=None, curves=None,
     use_battery, use_cooling = 'battery' in site_flex, 'cooling' in site_flex
     t_start = time.time()
     N, T = geo.n_sites, geo.horizon
-    traces = traces or exo_traces(geo, T)
+    traces = traces or exo_traces(geo, T, setpoint)
     if lines is None:
         if use_cooling:
             lines = envelope_lines(geo, traces)[:2]
@@ -335,6 +357,8 @@ def solve_bound(geo, variant='geo_time', late_steps=4, traces=None, curves=None,
         used = 'highs-ds'
     out = {'variant': variant, 'site_flex': site_flex, 'status': res.status, 'message': res.message, 'n_vars': nvar,
            'n_classes': n_cls, 'method': used, 'build_s': t_build, 'solve_s': time.time() - t_start - t_build}
+    if setpoint is not None:
+        out['setpoint'] = float(setpoint)
     if res.status != 0:
         if verbose:
             print(f'[lp {variant}] failed: {res.message}')

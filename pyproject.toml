@@ -1,0 +1,80 @@
+# uv project file for running this repo on the Mila and DRAC clusters with cluv (github.com/mila-iqia/cluv).
+# Dependencies: what the geo code imports, pinned to the versions of the environment the results so far were
+# produced with (uv venv, Python 3.10). requirements.txt is unchanged for other setups.
+[project]
+name = "sustaindc-rl"
+version = "0.1.0"
+requires-python = "==3.10.*"
+dependencies = [
+    "absl-py==2.1.0",
+    "astunparse==1.6.3",
+    "clarabel==0.11.1",
+    "cloudpickle==3.0.0",
+    "dash==4.5.0",
+    "dash-bootstrap-components==2.0.4",
+    "gymnasium==0.29.1",
+    "janus==2.0.0",
+    "matplotlib==3.10.9",
+    "numpy==1.23.5",
+    "opt-einsum==3.3.0",
+    "pandas==1.5.3",
+    "pillow==10.3.0",
+    "plotly==7.1.0",
+    "psychrolib==2.5.0",
+    "pvlib==0.10.5",
+    "pyarrow==16.1.0",
+    "pydantic==2.14.3",
+    "pyyaml==6.0.1",
+    "scipy==1.13.0",
+    "sympy==1.12",
+    "torch==2.0.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.cluv]
+# Job script used when `cluv submit` gets none: links the data, then runs `uv run <args>` (scripts/cluv/job.sh).
+job_script_path = "scripts/cluv/job.sh"
+# Where job results go on every cluster (geo_scaling.py --out_dir paths live under it).
+results_path = "$SCRATCH/sustaindc-rl_results"
+results_symlink = "results_cluv"
+# The gitignored DCcluster-Opt data (carbon intensity, weather, Alibaba jobs; scripts/import_dccluster_data.py),
+# pushed with `cluv sync --sync-datasets`. cluv only re-pushes when the top directory's mtime changes.
+data_source = "mila:/network/scratch/c/cloutiec/sustaindc_data"
+datasets_path = "$SCRATCH/sustaindc_data"
+
+[tool.cluv.env]
+# Compute nodes have no internet on DRAC: the venv is built by `cluv sync`.
+UV_OFFLINE = "1"
+
+[tool.cluv.local]
+env = { SCRATCH = "$HOME/scratch" }
+
+###  --------------   Clusters   --------------  ###
+# rorqual: /home/cloutcha missing (Nov 2026). trillium: whole-node (192-core) allocations only, not used here.
+
+[tool.cluv.clusters.mila]
+env = { UV_OFFLINE = "0" }
+# main-cpu caps a user at 8 CPUs and 64 GB in total
+sbatch_args = { partition = "long-cpu" }
+
+# DRAC: this account is in def-gberseth only (rrg-gberseth rejected on narval and nibi, Nov 2026).
+[tool.cluv.clusters.narval]
+sbatch_args = { account = "def-gberseth" }
+
+[tool.cluv.clusters.fir]
+sbatch_args = { account = "def-gberseth" }
+# fir's /home is slow and failed git clone with EINTR (Nov 2026).
+project_dir = "$SCRATCH/repos/sustaindc-rl"
+
+[tool.cluv.clusters.nibi]
+sbatch_args = { account = "def-gberseth" }

@@ -9,9 +9,11 @@ table (learned, MPC or rule-based) on the same episode.
 Per step t, with ns_t / sh_t the non-shiftable / shiftable tasks the env derives from the submitted workload w_t
 (ceil / floor, flexible_workload_ratio and queue_max_len read from the env), one task = 1 % utilization:
 
-    queue        Q_{t+1} = Q_t + d_t - p_t,  0 <= Q <= queue_max_len,  0 <= d_t <= sh_t,  0 <= p_t <= cap_t
-                 d = tasks deferred, p = tasks run from the queue (regular and overdue), cap_t = max(0, 90 - ns_t - sh_t)
-    utilization  u_t = (ns_t + sh_t - d_t + p_t) / 100
+    queue        Q_{t+1} = Q_t + d_t - p_t,  0 <= Q <= queue_max_len,  d_t, r_t >= 0,  d_t + r_t <= sh_t,
+                 0 <= p_t <= cap_t,  queue_max_len r_t <= sh_t Q_{t+1}
+                 d = tasks deferred into the queue, r = deferred tasks dropped (the queue was full), p = tasks run from
+                 the queue (regular and overdue), cap_t = max(0, 90 - ns_t - sh_t)
+    utilization  u_t = (ns_t + sh_t - d_t - r_t + p_t) / 100
     energy       z_t >= a_tj + b_tj u_t          lower convex hull of  min_{s in S} (IT + HVAC energy)(u, s, weather_t)
     battery      s_{t+1} = s_t + eff_c ch_t - dis_t / eff_d,  soc_min C <= s <= soc_max C,  s_0 = soc_min C,
                  0 <= ch_t, dis_t <= P dt,  dis_t <= z_t            (grid energy g_t = z_t + ch_t - dis_t >= 0)
@@ -21,8 +23,9 @@ Per step t, with ns_t / sh_t the non-shiftable / shiftable tasks the env derives
 
 Why every simulator trajectory is feasible (the relaxations):
 * queue: task ages, the forced processing of overdue tasks, the all-or-nothing actions and integrality are dropped;
-  deferring and processing may happen in the same step. "Dropped" tasks (deferred into a full queue) run in the step
-  itself in envs/carbon_ls.py, so they need no variable: d counts only the tasks actually added to the queue.
+  deferring and processing may happen in the same step. Tasks deferred into a full queue are dropped and never run
+  (envs/carbon_ls.py): r counts them, and the env only drops when the queue is full at the end of the step
+  (Q_{t+1} = queue_max_len), so queue_max_len r_t <= sh_t Q_{t+1} holds on every simulated step.
 * energy: the simulator's utilization is always a whole number of tasks, and the hull is built over every whole
   number of tasks the step allows, so it lies below the true energy at every reachable point. S is every CRAC setpoint
   the cooling action can reach (reachable_setpoints); the +-1 C per step rate limit is ignored.
@@ -42,9 +45,9 @@ writes bound.json and bound.csv (per episode: noop, bound, % vs noop) and prints
 
 Replay policy, for eval_compare.py:  lp_replay[:<params>]   e.g. lp_replay=lp_s1
 solves the episode's LP at reset (perfect foresight, like mpc_joint's oracle) and rounds its plan to actions every
-step: defer if d_t >= defer_frac x sh_t, else process if p_t >= process_tasks, else nothing; charge / discharge when
-that flow exceeds bat_frac x the battery's per-step power limit; cooling moves toward the hull's best setpoint at the
-planned utilization. An achievable number in the same table (the bound is below it). Parameters: defer_frac (0.5),
+step: defer if d_t >= defer_frac x sh_t and the step's shiftable tasks fit in the queue, else process if
+p_t >= process_tasks, else nothing; charge / discharge when that flow exceeds bat_frac x the battery's per-step power
+limit; cooling moves toward the hull's best setpoint at the planned utilization. An achievable number in the same table (the bound is below it). Parameters: defer_frac (0.5),
 process_tasks (1), bat_frac (0.1).
 
 Only PV off (pv_config.capacity_kWp = 0) is supported, as in the protocol.
@@ -205,9 +208,9 @@ def build_and_solve(sdc, exo=None, energy=None, verbose=False):
     s_lo, s_hi, s0 = bat.soc_min * C * 1e3, bat.soc_max * C * 1e3, float(bat.current_load) * 1e3  # kWh
     ec, ed = bat.eff_charge, bat.eff_discharge
 
-    # Variable layout: per step [d, p, Q_next, z, ch, dis, S_next], then y.
-    nv = 7
-    D, PR, Q, Z, CH, DIS, S = range(nv)
+    # Variable layout: per step [d, p, Q_next, z, ch, dis, S_next, r], then y.
+    nv = 8
+    D, PR, Q, Z, CH, DIS, S, R = range(nv)
     n = nv * T + 1
     Y = n - 1
     idx = lambda t, k: nv * t + k
@@ -217,7 +220,7 @@ def build_and_solve(sdc, exo=None, energy=None, verbose=False):
     for t in range(T):
         c[idx(t, Z)] = c[idx(t, CH)] = exo['ci'][t] / 1e3
         c[idx(t, DIS)] = -exo['ci'][t] / 1e3
-        ub[idx(t, D)] = sh[t]
+        ub[idx(t, D)] = ub[idx(t, R)] = sh[t]
         ub[idx(t, PR)] = cap[t]
         ub[idx(t, Q)] = qmax
         ub[idx(t, CH)] = ub[idx(t, DIS)] = P
@@ -239,21 +242,27 @@ def build_and_solve(sdc, exo=None, energy=None, verbose=False):
         if t > 0:
             eq_r.append(row_eq); eq_c.append(idx(t - 1, S)); eq_v.append(-1.0)
         beq.append(s0 if t == 0 else 0.0); row_eq += 1
-        # energy hull over the step's reachable whole-task utilizations: a + b u <= z, u = (ns + sh - d + p) / 100
+        # d_t + r_t <= sh_t  and  qmax r_t - sh_t Q_{t+1} <= 0 (drops only into a full queue)
+        ub_r += [row_ub] * 2; ub_c += [idx(t, D), idx(t, R)]; ub_v += [1.0, 1.0]
+        bub.append(float(sh[t])); row_ub += 1
+        ub_r += [row_ub] * 2; ub_c += [idx(t, R), idx(t, Q)]; ub_v += [qmax, -float(sh[t])]
+        bub.append(0.0); row_ub += 1
+        # energy hull over the step's reachable whole-task utilizations: a + b u <= z, u = (ns + sh - d - r + p) / 100
         e, best_sp = energy.table(exo['amb'][t], exo['wb'][t])
         setpoint_tables.append(best_sp)
         k_lo, k_hi = ns[t], min(ns[t] + sh[t] + cap[t], 100)
         for a, b in lower_hull_lines(energy.u[k_lo:k_hi + 1], e[k_lo:k_hi + 1]):
-            # -z + (b / 100) (p - d) <= -a - b (ns + sh) / 100
-            ub_r += [row_ub] * 3; ub_c += [idx(t, Z), idx(t, PR), idx(t, D)]; ub_v += [-1.0, b / 100, -b / 100]
+            # -z + (b / 100) (p - d - r) <= -a - b (ns + sh) / 100
+            ub_r += [row_ub] * 4; ub_c += [idx(t, Z), idx(t, PR), idx(t, D), idx(t, R)]
+            ub_v += [-1.0, b / 100, -b / 100, -b / 100]
             bub.append(-a - b * (ns[t] + sh[t]) / 100); row_ub += 1
         # dis_t - z_t <= 0
         ub_r += [row_ub] * 2; ub_c += [idx(t, DIS), idx(t, Z)]; ub_v += [1.0, -1.0]
         bub.append(0.0); row_ub += 1
-    # -y - sum (p - d) / 100 <= -(sum w - sum (ns + sh) / 100)
-    ub_r += [row_ub] * (2 * T + 1)
-    ub_c += [Y] + [idx(t, PR) for t in range(T)] + [idx(t, D) for t in range(T)]
-    ub_v += [-1.0] + [-0.01] * T + [0.01] * T
+    # -y - sum (p - d - r) / 100 <= -(sum w - sum (ns + sh) / 100)
+    ub_r += [row_ub] * (3 * T + 1)
+    ub_c += [Y] + [idx(t, PR) for t in range(T)] + [idx(t, D) for t in range(T)] + [idx(t, R) for t in range(T)]
+    ub_v += [-1.0] + [-0.01] * T + [0.01] * T + [0.01] * T
     bub.append(-(exo['w'].sum() - (ns + sh).sum() / 100)); row_ub += 1
 
     A_eq = sp.csr_matrix((eq_v, (eq_r, eq_c)), shape=(row_eq, n))
@@ -265,15 +274,15 @@ def build_and_solve(sdc, exo=None, energy=None, verbose=False):
         raise RuntimeError(f'LP not solved: {res.message}')
     x = res.x
     get = lambda k: np.array([x[idx(t, k)] for t in range(T)])
-    d, p = get(D), get(PR)
-    u = (ns + sh - d + p) / 100
+    d, p, r = get(D), get(PR), get(R)
+    u = (ns + sh - d - r + p) / 100
     k_u = np.clip(np.rint(u * 100).astype(int), 0, 100)
     out = {
         'bound_kg': float(res.fun), 'steps': T, 'rows': row_eq + row_ub, 'cols': n,
         'build_s': t_build, 'solve_s': time.time() - t0 - t_build, 'status': res.message,
         'unexecuted_util_steps': float(x[Y]), 'kappa_kg': exo['kappa_kg'],
         'co2_kg': float(res.fun - exo['kappa_kg'] * x[Y]),
-        'plan': {'d': d, 'p': p, 'ch': get(CH), 'dis': get(DIS), 'u': u, 'sh': sh,
+        'plan': {'d': d, 'p': p, 'r': r, 'ch': get(CH), 'dis': get(DIS), 'u': u, 'sh': sh,
                  'setpoint': np.array([tab[k] for tab, k in zip(setpoint_tables, k_u)])},
         'noop': exo['noop'], 'setpoints': energy.setpoints,
     }
@@ -307,7 +316,10 @@ class LPReplayPolicy:
             self.limit = float(sdc.bat_env.battery.power_mw) * STEP_HOURS * 1e3
         k, plan = min(self.k, len(self.plan['d']) - 1), self.plan
         self.k += 1
-        if plan['sh'][k] > 0 and plan['d'][k] >= self.defer_frac * plan['sh'][k]:
+        ls_env = sdc.ls_env
+        room = ls_env.queue_max_len - len(ls_env.tasks_queue)
+        if plan['sh'][k] > 0 and plan['d'][k] >= self.defer_frac * plan['sh'][k] and ls_env.task_split()[1] <= room:
+            # defer only when every shiftable task fits in the queue (the env drops the rest, unrun)
             ls = 0
         elif plan['p'][k] >= self.process_tasks:
             ls = 2

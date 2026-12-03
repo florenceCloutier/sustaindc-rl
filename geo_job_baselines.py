@@ -253,15 +253,16 @@ class JobRouter:
         return out
 
 
-def run_queue_episode(geo, router, seed, local_spec='noop', scheduler=None):
+def run_queue_episode(geo, router, seed, local_spec='noop', scheduler=None, start=None):
     """One seeded episode in site_queue mode: `router.route(geo)` routes arrivals, `scheduler` (None = earliest
-    deadline first) starts queued jobs: scheduler.starts(geo) -> per-site lists. Returns geo.episode_metrics()."""
+    deadline first) starts queued jobs: scheduler.starts(geo) -> per-site lists. Returns geo.episode_metrics().
+    start: optional (init_day, init_hour) in the first site's clock (geo_protocol.py); None = random start."""
     import random
     from eval_compare import make_policy
     assert geo.routing == 'site_queue', 'run_queue_episode needs GeoJobsDC(routing="site_queue")'
     random.seed(seed)
     np.random.seed(seed)
-    geo.reset()
+    geo.reset(*(start or (None, None)))
     router.reset(geo)
     if scheduler is not None:
         scheduler.reset(geo)

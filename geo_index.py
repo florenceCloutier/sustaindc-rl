@@ -622,12 +622,13 @@ class IndexPolicy:
         return {'route': None, 'starts': starts, 'sites': acts}
 
 
-def run_index_episode(geo, policy, seed):
-    """One seeded episode with the index policy; returns geo.episode_metrics() + policy timing stats."""
+def run_index_episode(geo, policy, seed, start=None):
+    """One seeded episode with the index policy; returns geo.episode_metrics() + policy timing stats.
+    start: optional (init_day, init_hour) in the first site's clock (geo_protocol.py); None = random start."""
     import random
     random.seed(seed)
     np.random.seed(seed)
-    geo.reset()
+    geo.reset(*(start or (None, None)))
     policy.reset(geo)
     steps = 0
     while True:

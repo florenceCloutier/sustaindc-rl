@@ -4,8 +4,12 @@ Run from the repo root, e.g.
     python train_geo_job_ppo.py --scenario dccluster5 --days 1 --iters 3 --episodes 1       # smoke
     python train_geo_job_ppo.py --scenario n20 --days 2 --iters 300 --episodes 2 --sigma24 0.1
 Every --eval_every iterations the greedy policy runs on --n_eval fixed seeds (eval_seed + k, distinct from the
-training seeds); the lowest eval CO2 + lateness is saved as best.pt. The run directory then works as a method in
-geo_scaling.py: --methods ppo:<run_dir>
+training seeds); the lowest eval CO2 + lateness is saved as best.pt.
+--train_weeks: every training and evaluation episode starts inside the training period of geo_protocol.py (whole
+episode within days 1-21 of a month, month drawn per episode, first site's clock), so the test weeks (the last 7 days
+of each month) are never seen; --month is then ignored; each episode's start is logged in curve.json. Default (off):
+random starts near --month, as before.
+The run directory then works as a method in geo_scaling.py: --methods ppo:<run_dir>
 """
 import argparse
 import datetime
@@ -44,6 +48,8 @@ def main():
     p.add_argument('--eval_seed', type=int, default=10000)
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--threads', type=int, default=2)
+    p.add_argument('--train_weeks', action='store_true',
+                   help='train and evaluate only on episodes inside days 1-21 of each month (geo_protocol.py)')
     p.add_argument('--out_dir', default='')
     args = p.parse_args()
     torch.manual_seed(args.seed)
@@ -55,6 +61,15 @@ def main():
                      'days_per_episode': args.days, 'target_util': args.util, 'routing': 'site_queue'})
     env = JobRoutingEnv(geo, args.obs_hours, args.sigma24, args.rho, fc_seed=0)
     net = RouterNet(env.obs_dim, env.job_dim, geo.n_sites, args.hidden)
+    if args.train_weeks:
+        from geo_protocol import draw_train_start
+
+        def start_of(seed):
+            _, day, hour = draw_train_start(seed, args.days, args.year, geo.hour_shift)
+            return day, hour
+    else:
+        def start_of(seed):
+            return None
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
     cfg = {**vars(args), 'obs_dim': env.obs_dim, 'job_dim': env.job_dim, 'n_sites': geo.n_sites,
            'n_params': sum(q.numel() for q in net.parameters())}
@@ -66,9 +81,10 @@ def main():
         router = PPORouter(net, cfg)
         net.eval()
         scores = []
+        eval_starts.clear()
         for k in range(args.n_eval):
             router_env = JobRoutingEnv(geo, args.obs_hours, args.sigma24, args.rho, fc_seed=0)
-            o = router_env.reset(args.eval_seed + k)
+            o = router_env.reset(args.eval_seed + k, start_of(args.eval_seed + k))
             done, co2, late = False, 0.0, 0.0
             while not done:
                 if len(o['arr']):
@@ -81,25 +97,32 @@ def main():
                 co2 += info['co2_kg']
                 late += info['late']
             scores.append((co2, late, geo.episode_metrics()['sla_violations']))
+            eval_starts.append(list(geo.start))
         net.train()
         return np.mean(scores, axis=0)
 
+    eval_starts = []  # starts of the last evaluation's episodes (logged)
     curve, best, t_start, seed = [], np.inf, time.time(), args.seed * 100000
     for it in range(1, args.iters + 1):
         t0 = time.time()
-        batch = []
+        batch, starts = [], []
         for _ in range(args.episodes):
             seed += 1
-            batch.append(collect(env, net, seed))
+            batch.append(collect(env, net, seed, start_of(seed)))
+            starts.append(list(geo.start))
         t_collect = time.time() - t0
         info = ppo_update(net, opt, batch)
         row = {'iter': it, 'wall_s': time.time() - t_start, 'collect_s': t_collect, 'update_s': time.time() - t0 - t_collect,
                'train_co2_kg': float(np.mean([b['co2_kg'] for b in batch])),
                'train_late': float(np.mean([b['late'] for b in batch])),
                'jobs_per_episode': float(np.mean([len(b['act']) for b in batch])), **info}
+        if args.train_weeks:
+            row['starts'] = starts
         if it % args.eval_every == 0 or it == args.iters:
             co2, late, sla = evaluate()
             row.update({'eval_co2_kg': float(co2), 'eval_late': float(late), 'eval_sla': float(sla)})
+            if args.train_weeks:
+                row['eval_starts'] = list(eval_starts)
             score = co2 + env.late_kg * late
             if score < best:
                 best = score

@@ -41,12 +41,13 @@ class JobRoutingEnv:
         self.obs_dim = self.N * (SITE_FEATS + self.H)
         self.job_dim = JOB_FEATS + 2 * self.N
 
-    def reset(self, seed):
+    def reset(self, seed, start=None):
+        """start: optional (init_day, init_hour) in the first site's clock (geo_protocol.py); None = random start."""
         import random
         from geo_lp_oracle import exo_traces
         random.seed(seed)
         np.random.seed(seed)
-        self.geo.reset()
+        self.geo.reset(*(start or (None, None)))
         tr = exo_traces(self.geo, self.geo.horizon + 4 * self.H + 4)
         self.ci = np.stack([t['ci'] for t in tr])
         self.amb = np.stack([t['amb'] for t in tr])
@@ -106,32 +107,35 @@ class RouterNet(nn.Module):
 
 
 class PPORouter:
-    """Router interface (reset / route) around a trained RouterNet; deterministic (argmax) by default."""
+    """Router interface (reset / route) around a trained RouterNet; deterministic (argmax) by default.
+    greedy=False samples each job's site from the policy, with its own generator seeded by `sample_seed` at every
+    reset (reproducible, independent of the global torch state)."""
 
-    def __init__(self, net, cfg, greedy=True):
-        self.net, self.cfg, self.greedy = net, cfg, greedy
+    def __init__(self, net, cfg, greedy=True, sample_seed=0):
+        self.net, self.cfg, self.greedy, self.sample_seed = net, cfg, greedy, int(sample_seed)
 
     @classmethod
-    def load(cls, run_dir, name='best', **overrides):
+    def load(cls, run_dir, name='best', greedy=True, sample_seed=0, **overrides):
         cfg = json.load(open(os.path.join(run_dir, 'config.json')))
         cfg.update({k: v for k, v in overrides.items() if v is not None})
         net = RouterNet(cfg['obs_dim'], cfg['job_dim'], cfg['n_sites'], cfg['hidden'])
         net.load_state_dict(torch.load(os.path.join(run_dir, f'{name}.pt')))
         net.eval()
-        return cls(net, cfg)
+        return cls(net, cfg, greedy, sample_seed)
 
     def reset(self, geo):
         if geo.n_sites != self.cfg['n_sites']:
             raise ValueError(f"router trained for {self.cfg['n_sites']} sites, env has {geo.n_sites}")
         self.env = JobRoutingEnv(geo, self.cfg['obs_hours'], self.cfg.get('sigma24', 0.0), self.cfg.get('rho', 0.3),
                                  self.cfg.get('fc_seed', 0))
-        from geo_lp_oracle import exo_traces
-        tr = exo_traces(geo, geo.horizon + 4 * self.env.H + 4)
+        from geo_lp_oracle import exo_traces_padded   # = exo_traces unless the look-ahead passes the data year end
+        tr = exo_traces_padded(geo, geo.horizon + 4 * self.env.H + 4)
         self.env.ci = np.stack([t['ci'] for t in tr])
         self.env.amb = np.stack([t['amb'] for t in tr])
         self.env.fc = ForecastModel(self.env.ci, [c['location'] for c in geo.site_configs], self.env.sigma24,
                                     rho=self.env.rho, seed=self.env.fc_seed)
         self.decision_seconds = []
+        self.gen = None if self.greedy else torch.Generator().manual_seed(self.sample_seed)
 
     def route(self, geo):
         t0 = time.time()
@@ -142,14 +146,15 @@ class PPORouter:
         with torch.no_grad():
             lg = self.net.logits(torch.from_numpy(o['glob'])[None], torch.from_numpy(o['jobs']),
                                  torch.from_numpy(o['mask']))
-        a = lg.argmax(1) if self.greedy else torch.distributions.Categorical(logits=lg).sample()
+        a = lg.argmax(1) if self.greedy else torch.multinomial(torch.softmax(lg, 1), 1, generator=self.gen).squeeze(1)
         self.decision_seconds.append(time.time() - t0)
         return a.numpy()
 
 
-def collect(env, net, seed):
-    """One episode with the stochastic policy. Returns per-step arrays and per-job arrays (with their step index)."""
-    o = env.reset(seed)
+def collect(env, net, seed, start=None):
+    """One episode with the stochastic policy. Returns per-step arrays and per-job arrays (with their step index).
+    start: optional (init_day, init_hour) passed to env.reset (None = random start)."""
+    o = env.reset(seed, start)
     G, R, V, D = [], [], [], []
     J, M, A, LP, SI = [], [], [], [], []
     co2 = late = 0.0

@@ -38,3 +38,7 @@ checkpoint_new_model/
 data/Jobs/
 data/CarbonIntensity/DCC_*
 data/Weather/DCC_*
+
+# cluv / uv
+.venv/
+results_cluv
